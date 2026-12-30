@@ -1,0 +1,415 @@
+/* Screen 4: bottom sheets — garland settings, group settings, new group, demo scenarios. */
+(function (G) {
+  'use strict';
+  var U = G.util, S = G.store, B = G.bridge, UI = G.ui, icon = U.icon, esc = U.esc, t = G.i18n.t;
+
+  var COLOR_ORDERS = ['RGB', 'RBG', 'GRB', 'GBR', 'BRG', 'BGR'];
+  var LED_RANGE = [1, 2000];
+  var POWER_STEPS = [850, 1500, 2500];
+  var POWER_RANGE = [250, 10000];
+
+  function head(title, sub) {
+    return '<div class="grabber"></div><div class="sheet-h"><h2>' + esc(title) + '</h2>' +
+      '<button class="ibtn filled" data-act="closeSheet" aria-label="' + t('common.close') + '">' + icon('close', 's') + '</button></div>' +
+      (sub ? '<div class="sheet-sub">' + esc(sub) + '</div>' : '');
+  }
+
+  function optionChips(list, current, act, label) {
+    return '<div class="chips wrap">' + list.map(function (v) {
+      return '<button class="chip' + (String(v) === String(current) ? ' on' : '') + '" data-act="' + act + '" data-arg="' + esc(v) + '" aria-pressed="' + (String(v) === String(current)) + '">' + esc(label ? label(v) : v) + '</button>';
+    }).join('') + '</div>';
+  }
+
+  function row(k, v) { return '<div class="row"><div class="row-l"><span>' + esc(k) + '</span></div><b class="row-v">' + v + '</b></div>'; }
+
+  function toggleRow(title, hint, on, act) {
+    return '<div class="row"><div class="row-l"><b>' + esc(title) + '</b>' + (hint ? '<span>' + esc(hint) + '</span>' : '') + '</div>' + UI.toggle(on, act, null, title) + '</div>';
+  }
+
+  /* Number with − / + buttons; the value itself is editable for large jumps (e.g. 300 → 1200 LEDs). */
+  function numberRow(title, hint, id, value, step, act, unit, disabled) {
+    return '<div class="row"><div class="row-l"><b>' + esc(title) + '</b>' + (hint ? '<span>' + esc(hint) + '</span>' : '') + '</div>' +
+      '<div class="stepper' + (disabled ? ' disabled' : '') + '"><button class="ibtn" data-act="' + act + '" data-arg="' + (-step) + '" aria-label="' + t('common.less') + '"' + (disabled ? ' disabled' : '') + '>' + icon('minus', 's') + '</button>' +
+      '<input id="' + id + '" class="num" type="number" inputmode="numeric" data-change="' + act + '" value="' + esc(value) + '" aria-label="' + esc(title) + '"' + (disabled ? ' disabled' : '') + '>' +
+      (unit ? '<span class="unit">' + esc(unit) + '</span>' : '') +
+      '<button class="ibtn" data-act="' + act + '" data-arg="' + step + '" aria-label="' + t('common.more') + '"' + (disabled ? ' disabled' : '') + '>' + icon('plus', 's') + '</button></div></div>';
+  }
+
+  function ledRange(d) { return (d.configOptions && d.configOptions.ledRange) || LED_RANGE; }
+
+  /* Strip block for every family: colour profile (found by the colour wizard, or picked by hand)
+     and the length in LEDs. The app remembers both per garland; the core writes them to the
+     controller or reorders channels in software when the controller cannot store them. */
+  function stripBlock(d) {
+    var cfg = d.config || {}, opt = d.configOptions || {}, r = ledRange(d), ready = d.state.connection === 'ready';
+    var order = cfg.colorOrder || 'RGB', manual = S.s.ui.manualProfile;
+    var html = '<div class="sheet-section"><h3>' + t('set.strip') + '</h3>';
+    html += '<div class="profile-card"><div class="profile-now"><span class="muted">' + t('set.profile') + '</span><b class="mono">' + esc(order) + '</b>' +
+      '<span class="profile-dots">' + order.split('').map(function (c) { return '<i class="pd pd-' + c.toLowerCase() + '"></i>'; }).join('') + '</span></div>' +
+      '<button class="btn primary block" data-act="profileWizard"' + (ready ? '' : ' disabled') + '>' + icon('bulb', 's') + t('set.profileWizard') + '</button>' +
+      '<p class="hint">' + (ready ? t('set.profileHint') : t('set.profileOffline')) + '</p>' +
+      '<button class="text-btn" data-act="manualProfile" aria-expanded="' + !!manual + '">' + t('set.profileManual') + icon('down', 's') + '</button>' +
+      (manual ? optionChips(profileOrders(d), order, 'colorOrder') : '') + '</div>';
+    html += '<div class="list">' + numberRow(t('set.ledCount'), t('set.ledRange', { min: r[0], max: r[1] }), 'ledCount', cfg.ledCount || r[0], 10, 'ledCount') + '</div>';
+    if (opt.lightTypes) html += '<div class="field"><span class="flabel">' + t('set.lightType') + '</span>' + optionChips(opt.lightTypes, cfg.lightType, 'lightType') + '</div>';
+    return html + '</div>';
+  }
+
+  /* ---------- colour profile wizard ----------
+     The core lights one raw output channel at a time; the user names the colour he sees. Every
+     answer removes that colour from the choices, so N channels need N-1 taps; the last channel
+     is deduced and then checked with one more look. */
+  var COLORS = { R: '#ff3b30', G: '#34c759', B: '#2f7bff', W: '#f4f1ea' };
+  var LOGICAL = { R: { r: 255, g: 0, b: 0 }, G: { r: 0, g: 255, b: 0 }, B: { r: 0, g: 0, b: 255 }, W: { r: 0, g: 0, b: 0, w: 255 } };
+
+  function channelCount(d) {
+    var cfg = d.config || {};
+    return /W/.test(cfg.colorOrder || '') || cfg.lightType === 'RGBW' ? 4 : 3;
+  }
+  function permutations(list) {
+    if (list.length < 2) return [list.join('')];
+    var out = [];
+    list.forEach(function (c, i) {
+      permutations(list.slice(0, i).concat(list.slice(i + 1))).forEach(function (rest) { out.push(c + rest); });
+    });
+    return out;
+  }
+  function profileOrders(d) {
+    if (channelCount(d) === 4) return permutations(['R', 'G', 'B', 'W']);
+    return (d.configOptions && d.configOptions.colorOrders) || COLOR_ORDERS;
+  }
+
+  function probe(params) {
+    var w = S.s.sheet;
+    return B.call('device.probeRawChannel', Object.assign({ deviceId: w.id }, params)).then(function (r) {
+      if (S.s.sheet === w) { w.demoLit = r && r.demoLit || null; S.notify(); }
+    }).catch(fail);
+  }
+  function wizardStart(id) {
+    var d = S.s.devices[id];
+    S.s.sheet = { kind: 'profile', id: id, parent: { kind: 'device', id: id }, channels: channelCount(d), answers: [], result: null, demoLit: null };
+    S.notify();
+    probe({ channel: 0 });
+  }
+  function wizardAnswer(c) {
+    var w = S.s.sheet, all = w.channels === 4 ? ['R', 'G', 'B', 'W'] : ['R', 'G', 'B'];
+    w.answers.push(c);
+    var left = all.filter(function (x) { return w.answers.indexOf(x) < 0; });
+    if (left.length > 1) { S.notify(); probe({ channel: w.answers.length }); return; }
+    w.result = w.answers.concat(left).join('');
+    w.check = left[0];
+    S.notify();
+    probe({ colorOrder: w.result, color: LOGICAL[w.check] });
+  }
+
+  function profileSheet(w) {
+    var d = S.s.devices[w.id];
+    if (!d) return '';
+    var html = head(t('wiz.title'), d.name);
+    var demo = S.s.simulator && w.demoLit ? '<div class="wiz-demo"><span class="orb" style="background:' + esc(w.demoLit) + ';box-shadow:0 0 24px ' + esc(w.demoLit) + '"></span>' + t('wiz.demoLit') + '</div>' : '';
+    if (w.result) {
+      return html + '<div class="wiz"><div class="wiz-step">' + t('wiz.found') + '</div>' +
+        '<div class="wiz-result mono">' + esc(w.result) + '</div>' +
+        '<p class="wiz-q">' + esc(t('wiz.check', { order: w.result, color: t('wiz.colorIns' + w.check) })) + '</p>' + demo +
+        '<div class="stack mt-4"><button class="btn primary big block" data-act="wizSave">' + t('wiz.save') + '</button>' +
+        '<button class="btn ghost block" data-act="wizRestart">' + t('wiz.restart') + '</button></div></div>';
+    }
+    var all = w.channels === 4 ? ['R', 'G', 'B', 'W'] : ['R', 'G', 'B'];
+    var left = all.filter(function (x) { return w.answers.indexOf(x) < 0; });
+    var step = w.answers.length + 1, steps = w.channels - 1;
+    return html + '<div class="wiz"><div class="wiz-step">' + esc(t('wiz.step', { n: step, total: steps })) + '</div>' +
+      '<div class="wiz-progress">' + all.slice(0, steps).map(function (x, i) { return '<i class="' + (i < step ? 'on' : '') + '"></i>'; }).join('') + '</div>' +
+      '<p class="wiz-q">' + t('wiz.question') + '</p>' + demo +
+      '<div class="wiz-colors">' + left.map(function (c) {
+        return '<button class="wiz-color" data-act="wizAnswer" data-arg="' + c + '"><span class="wiz-dot" style="background:' + COLORS[c] + '"></span>' + t('wiz.color' + c) + '</button>';
+      }).join('') + '</div>' +
+      '<p class="hint center">' + t('wiz.hint') + '</p></div>';
+  }
+
+  function wledSheet(d) {
+    var cfg = d.config || {}, m = d.state.transportMeta || {}, inf = d.info || {};
+    var conn = cfg.wledConn || { mode: S.isAp(d) ? 'ap' : 'lan', host: m.host || m.ip, apSsid: m.apSsid };
+    var html = '<div class="sheet-section"><h3>' + t('set.wledController') + '</h3><div class="list">' +
+      row(t('set.address'), esc(m.ip || '') + (m.host ? ' · ' + esc(m.host) : '')) +
+      row(t('set.firmware'), 'WLED ' + esc(inf.ver || '—') + ' · ' + esc((inf.arch || '').toUpperCase())) +
+      (inf.segments ? row(t('set.segments'), esc(t('unit.segments', { n: inf.segments }))) : '') +
+      (S.isAp(d) ? '' : row('Wi-Fi', (inf.wifiSignalPct != null ? inf.wifiSignalPct + '% · ' : '') + esc(t('unit.dbm', { n: inf.rssi || '' })))) +
+      '</div></div>';
+
+    html += '<div class="sheet-section"><h3>' + t('set.connection') + '</h3>' +
+      '<div class="subseg">' + UI.seg([{ id: 'lan', label: t('set.connLan') }, { id: 'ap', label: t('set.connAp') }], conn.mode, 'connMode', 'small') + '</div>';
+    if (conn.mode === 'ap') {
+      html += '<div class="field"><label for="apSsid">' + t('set.apSsid') + '</label><input id="apSsid" class="input" data-change="apSsid" value="' + esc(conn.apSsid || 'WLED-AP') + '" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false"></div>' +
+        '<p class="hint">' + t('set.apHint') + '</p>' +
+        '<div class="actions mt-2">' + (m.apJoined
+          ? '<button class="btn ghost" data-act="leaveAp">' + t('set.apLeave') + '</button>'
+          : '<button class="btn primary" data-act="joinAp">' + t('set.apJoin') + '</button>') + '</div>';
+    } else {
+      html += '<div class="field"><label for="wledAddr">' + t('set.lanHost') + '</label><input id="wledAddr" class="input" data-change="lanHost" value="' + esc(conn.host || '') + '" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"></div>' +
+        '<p class="hint">' + t('set.lanHint') + '</p>';
+    }
+    html += '</div>';
+
+    html += stripBlock(d);
+    var limitOn = cfg.maxPowerMa > 0;
+    html += '<div class="sheet-section"><h3>' + t('set.power') + '</h3><div class="list">' +
+      toggleRow(t('set.powerLimit'), t('set.powerLimitHint'), limitOn, 'powerLimit') +
+      (limitOn ? numberRow(t('set.powerMax'), '', 'maxPowerMa', cfg.maxPowerMa, 50, 'maxPowerMa', t('unit.ma')) : '') + '</div>' +
+      (limitOn ? optionChips(POWER_STEPS, cfg.maxPowerMa, 'powerPreset', function (v) { return t('set.maPreset', { n: v }); }) : '') + '</div>';
+
+    var presets = (d.catalog && d.catalog.presets) || [];
+    html += '<div class="sheet-section"><h3>' + t('set.boot') + '</h3><div class="list">' +
+      toggleRow(t('set.bootOn'), t('set.bootOnHint'), !!cfg.bootOn, 'bootOn') + '</div>' +
+      UI.slider({ kind: 'bootBri', arg: d.id, value: cfg.bootBrightness == null ? 50 : cfg.bootBrightness, label: t('set.bootBrightness'), icon: 'sun', thin: true }) +
+      '<div class="field"><span class="flabel">' + t('set.bootPreset') + '</span>' +
+      optionChips([0].concat(presets.map(function (p) { return p.id; })), cfg.bootPresetId || 0, 'bootPreset', function (v) {
+        if (!+v) return t('set.bootPresetNone');
+        return (presets.filter(function (p) { return p.id === +v; })[0] || {}).name || v;
+      }) + '</div></div>';
+
+    var nl = cfg.nightlight || { on: false, durMin: 30 }, udp = cfg.udpSync || { send: false, recv: false };
+    html += '<div class="sheet-section"><h3>' + t('set.modes') + '</h3><div class="list">' +
+      toggleRow(t('set.nightlight'), t('set.nightlightHint', { n: nl.durMin }), nl.on, 'nightlight') +
+      numberRow(t('set.nightlightDur'), '', 'nlDur', nl.durMin, 5, 'nlDur', t('unit.min')) +
+      toggleRow(t('set.udpRecv'), t('set.udpRecvHint'), udp.recv, 'udpRecv') +
+      toggleRow(t('set.udpSend'), t('set.udpSendHint'), udp.send, 'udpSend') +
+      '</div></div>';
+
+    html += '<div class="sheet-section"><div class="list">' +
+      '<button class="link-row" data-act="nativeSettings">' + icon('tune') + '<span>' + t('set.nativeSettings') + '<small>' + t('set.nativeSettingsHint') + '</small></span>' + icon('chevron', 's') + '</button>' +
+      '<button class="link-row" data-act="openDiag">' + icon('pulse') + '<span>' + t('set.diagWled') + '</span>' + icon('chevron', 's') + '</button></div></div>';
+    return html;
+  }
+
+  function bleSheet(d) {
+    var cfg = d.config || {}, opt = d.configOptions || {};
+    var html = stripBlock(d), rows = '';
+    if (opt.onPowerStates) rows += '<div class="field"><span class="flabel">' + t('set.onPower') + '</span>' + optionChips(opt.onPowerStates, cfg.onPowerState, 'onPower', function (v) { return t('set.onPower_' + v); }) + '</div>';
+    if (opt.timers && cfg.timers) {
+      rows += '<div class="field"><span class="flabel">' + t('set.timers') + '</span><div class="list">' + cfg.timers.map(function (tm, i) {
+        return '<div class="row"><div class="row-l"><b>' + esc(t(tm.on ? 'set.timerOn' : 'set.timerOff', { time: tm.time })) + '</b><span>' + esc(t('set.days_' + tm.days)) + '</span></div>' + UI.toggle(tm.enabled, 'timer', i, t('set.timer')) + '</div>';
+      }).join('') + '</div></div>';
+    }
+    if (rows) html += '<div class="sheet-section"><h3>' + t('set.controller') + '</h3>' + rows + '</div>';
+    html += '<div class="sheet-section"><div class="list"><button class="link-row" data-act="openDiag">' + icon('pulse') + '<span>' + t('set.diagBle') + '</span>' + icon('chevron', 's') + '</button></div></div>';
+    return html;
+  }
+
+  function deviceSheet(d) {
+    var s = S.s;
+    var fam = S.familyName(d.family);
+    var html = head(d.name, d.model.indexOf(fam) === 0 ? d.model : fam + ' · ' + d.model);
+    html += '<div class="field"><label for="devName">' + t('set.name') + '</label><input id="devName" class="input" data-change="rename" value="' + esc(d.name) + '" maxlength="40" autocomplete="off"></div>';
+    if (s.groupOrder.length) {
+      html += '<div class="field"><span class="flabel">' + t('set.groups') + '</span><div class="chips wrap">' + s.groupOrder.map(function (gid) {
+        var g = s.groups[gid], inG = g.members.indexOf(d.id) >= 0;
+        return '<button class="chip' + (inG ? ' on' : '') + '" data-act="toggleGroup" data-arg="' + esc(gid) + '" aria-pressed="' + inG + '">' + (inG ? icon('check', 's') : '') + esc(g.name) + '</button>';
+      }).join('') + '</div></div>';
+    }
+    html += S.isWifi(d) ? wledSheet(d) : bleSheet(d);
+    html += '<div class="mt-4 center"><button class="btn danger" data-act="removeDevice">' + icon('trash', 's') + t('set.remove') + '</button></div>';
+    return html;
+  }
+
+  function groupSheet(gid) {
+    var s = S.s, g = gid ? s.groups[gid] : null;
+    var draft = s.sheet.draft || (s.sheet.draft = { name: g ? g.name : '', members: g ? g.members.slice() : [] });
+    var html = head(g ? g.name : t('grp.new'), g ? t('grp.sub', { count: t('unit.garlands', { n: g.members.length }) }) : t('grp.newSub'));
+    html += '<div class="field"><label for="grpName">' + t('set.name') + '</label><input id="grpName" class="input" data-change="groupName" value="' + esc(draft.name) + '" placeholder="' + t('grp.placeholder') + '" maxlength="40" autocomplete="off"></div>';
+    html += '<div class="sheet-section"><h3>' + t('grp.members') + '</h3><div class="list">' + s.order.map(function (id) {
+      var d = s.devices[id], inG = draft.members.indexOf(id) >= 0;
+      return '<div class="row"><div class="row-l"><b>' + esc(d.name) + '</b><span>' + esc(S.familyName(d.family) + ' · ' + (S.isWifi(d) ? 'Wi-Fi' : 'Bluetooth')) + '</span></div>' + UI.toggle(inG, 'member', id, d.name) + '</div>';
+    }).join('') + '</div></div>';
+    html += '<div class="mt-5"><button class="btn primary big block" data-act="saveGroup"' + (draft.name.trim() && draft.members.length ? '' : ' disabled') + '>' + (g ? t('common.save') : t('grp.create')) + '</button></div>';
+    if (g) html += '<div class="mt-3 center"><button class="btn danger" data-act="deleteGroup">' + icon('trash', 's') + t('grp.delete') + '</button></div>';
+    return html;
+  }
+
+  function demoSheet() {
+    var sc = G.sim.scenario();
+    return head(t('demo.title'), t('demo.sub')) +
+      '<div class="list">' +
+      toggleRow(t('demo.bleOff'), t('demo.bleOffHint'), sc.adapter === 'off', 'demoBle') +
+      toggleRow(t('demo.perm'), t('demo.permHint'), sc.adapter === 'perm', 'demoPerm') +
+      toggleRow(t('demo.lan'), t('demo.lanHint'), sc.lan !== 'on', 'demoLan') +
+      toggleRow(t('demo.busy'), t('demo.busyHint'), sc.busyBanlanx, 'demoBusy') +
+      toggleRow(t('demo.empty'), t('demo.emptyHint'), sc.empty, 'demoEmpty') +
+      '</div><p class="hint">' + t('demo.probeHint', { a: '192.168.1.81', b: '192.168.1.90' }) + '</p>';
+  }
+
+  function render(s) {
+    var sh = s.sheet;
+    if (!sh) return '';
+    if (sh.kind === 'device') return s.devices[sh.id] ? deviceSheet(s.devices[sh.id]) : '';
+    if (sh.kind === 'group') return groupSheet(sh.id);
+    if (sh.kind === 'profile') return profileSheet(sh);
+    if (sh.kind === 'demo') return s.simulator && G.sim ? demoSheet() : '';
+    return '';
+  }
+
+  function dev() { return S.s.devices[S.s.sheet.id]; }
+  function fail(e) { UI.toast(S.errText(e)); }
+  /* Hardware strip settings make a WLED controller restart to apply them. */
+  var RESTART_KEYS = { colorOrder: 1, ledCount: 1, maxPowerMa: 1 };
+  function setConfig(patch) {
+    var d = dev();
+    d.config = d.config || {};
+    for (var k in patch) d.config[k] = patch[k];
+    S.notify();
+    var restart = S.isWifi(d) && Object.keys(patch).some(function (k) { return RESTART_KEYS[k]; });
+    B.call('device.setConfig', Object.assign({ deviceId: d.id }, patch)).then(function () {
+      if (restart) UI.toast(t('set.wledRestart'));
+    }).catch(fail);
+  }
+  function wledConn() {
+    var d = dev(), m = d.state.transportMeta || {};
+    return Object.assign({ mode: S.isAp(d) ? 'ap' : 'lan', host: m.host || m.ip, apSsid: m.apSsid }, (d.config || {}).wledConn || {});
+  }
+  function demo(key, value) {
+    if (!S.s.simulator) return;
+    G.sim.setScenario(key, value);
+    if (key === 'empty') { S.s.sheet = null; S.home(); }
+    setTimeout(function () { S.bootstrap(); }, 30);
+  }
+  function stepNumber(key, step, range) {
+    var d = dev(), p = {};
+    p[key] = U.clamp((+d.config[key] || 0) + (+step), range[0], range[1]);
+    setConfig(p);
+  }
+
+  var actions = {
+    closeSheet: function () { S.back(); },
+    profileWizard: function () { wizardStart(S.s.sheet.id); },
+    manualProfile: function () { S.s.ui.manualProfile = !S.s.ui.manualProfile; S.notify(); },
+    wizAnswer: function (c) { wizardAnswer(c); },
+    wizRestart: function () { wizardStart(S.s.sheet.id); },
+    wizSave: function () {
+      var w = S.s.sheet, d = S.s.devices[w.id];
+      d.config = d.config || {};
+      d.config.colorOrder = w.result;
+      w.saved = true;
+      B.call('device.setConfig', { deviceId: w.id, colorOrder: w.result }).then(function () {
+        return B.call('device.probeRawChannel', { deviceId: w.id, restore: true });
+      }).then(function () {
+        UI.toast(t('wiz.saved', { order: w.result }));
+      }).catch(fail);
+      S.s.sheet = { kind: 'device', id: w.id };
+      S.notify();
+    },
+    toggleGroup: function (gid) {
+      var d = dev(), g = S.s.groups[gid];
+      var members = g.members.indexOf(d.id) >= 0 ? g.members.filter(function (m) { return m !== d.id; }) : g.members.concat([d.id]);
+      g.members = members; S.notify();
+      B.call('group.save', { groupId: gid, name: g.name, members: members }).catch(fail);
+    },
+    colorOrder: function (v) { setConfig({ colorOrder: v }); },
+    ledCount: function (step) { stepNumber('ledCount', step, ledRange(dev())); },
+    lightType: function (v) { setConfig({ lightType: v }); },
+    onPower: function (v) { setConfig({ onPowerState: v }); },
+    timer: function (i) { var tm = dev().config.timers.slice(); tm[i] = Object.assign({}, tm[i], { enabled: !tm[i].enabled }); setConfig({ timers: tm }); },
+    powerLimit: function () { setConfig({ maxPowerMa: dev().config.maxPowerMa > 0 ? 0 : POWER_STEPS[0] }); },
+    maxPowerMa: function (step) { stepNumber('maxPowerMa', step, POWER_RANGE); },
+    powerPreset: function (v) { setConfig({ maxPowerMa: +v }); },
+    bootOn: function () { setConfig({ bootOn: !dev().config.bootOn }); },
+    bootPreset: function (v) { setConfig({ bootPresetId: +v }); },
+    nightlight: function () { var nl = Object.assign({ durMin: 30 }, dev().config.nightlight); nl.on = !nl.on; setConfig({ nightlight: nl }); },
+    nlDur: function (step) { var nl = Object.assign({ on: false, durMin: 30 }, dev().config.nightlight); nl.durMin = U.clamp(nl.durMin + (+step), 1, 255); setConfig({ nightlight: nl }); },
+    udpRecv: function () { var u = Object.assign({}, dev().config.udpSync); u.recv = !u.recv; setConfig({ udpSync: u }); },
+    udpSend: function () { var u = Object.assign({}, dev().config.udpSync); u.send = !u.send; setConfig({ udpSync: u }); },
+    connMode: function (mode) { var c = wledConn(); c.mode = mode; if (mode === 'ap' && !c.apSsid) c.apSsid = 'WLED-AP'; setConfig({ wledConn: c }); },
+    joinAp: function () { G.screens.home.joinAp(dev()); },
+    leaveAp: function () {
+      var d = dev();
+      B.call('wled.disconnectAp', { deviceId: d.id }).then(function () {
+        d.state.transportMeta.apJoined = false; d.state.connection = 'disconnected'; S.notify();
+      }).catch(fail);
+    },
+    nativeSettings: function () {
+      /* The core opens the controller's own /settings page in a separate in-app view. */
+      B.call('wled.openNativeSettings', { deviceId: dev().id }).then(function () {
+        if (S.s.simulator) UI.toast(t('set.nativeSettingsDemo'));
+      }).catch(fail);
+    },
+    openDiag: function () { var id = S.s.sheet.id; S.s.sheet = null; S.go('diag', { id: id }); },
+    removeDevice: function () {
+      var d = dev();
+      if (!window.confirm(t('set.removeConfirm', { name: d.name }))) return;
+      B.call('device.remove', { deviceId: d.id }).then(function () {
+        delete S.s.devices[d.id];
+        S.s.order = S.s.order.filter(function (x) { return x !== d.id; });
+        S.s.groupOrder.forEach(function (gid) { var g = S.s.groups[gid]; g.members = g.members.filter(function (m) { return m !== d.id; }); });
+        S.s.favorites = S.s.favorites.filter(function (f) { return f.target.id !== d.id; });
+        UI.toast(t('set.removed'));
+        S.home();
+      }).catch(fail);
+    },
+    member: function (id) {
+      var dr = S.s.sheet.draft;
+      dr.members = dr.members.indexOf(id) >= 0 ? dr.members.filter(function (m) { return m !== id; }) : dr.members.concat([id]);
+      S.notify();
+    },
+    saveGroup: function () {
+      var sh = S.s.sheet, dr = sh.draft;
+      B.call('group.save', { groupId: sh.id || undefined, name: dr.name.trim(), members: dr.members }).then(function (g) {
+        if (!S.s.groups[g.id]) S.s.groupOrder.push(g.id);
+        S.s.groups[g.id] = g;
+        S.initGroupState(g.id);
+        S.s.sheet = null;
+        UI.toast(sh.id ? t('grp.saved') : t('grp.created', { name: g.name }));
+        S.notify();
+      }).catch(fail);
+    },
+    deleteGroup: function () {
+      var gid = S.s.sheet.id, g = S.s.groups[gid];
+      if (!window.confirm(t('grp.deleteConfirm', { name: g.name }))) return;
+      B.call('group.delete', { groupId: gid }).then(function () {
+        delete S.s.groups[gid];
+        S.s.groupOrder = S.s.groupOrder.filter(function (x) { return x !== gid; });
+        S.s.favorites = S.s.favorites.filter(function (f) { return f.target.id !== gid; });
+        UI.toast(t('grp.deleted'));
+        S.home();
+      }).catch(fail);
+    },
+    demoBle: function () { demo('adapter', G.sim.scenario().adapter === 'off' ? 'on' : 'off'); },
+    demoPerm: function () { demo('adapter', G.sim.scenario().adapter === 'perm' ? 'on' : 'perm'); },
+    demoLan: function () { demo('lan', G.sim.scenario().lan === 'on' ? 'off' : 'on'); },
+    demoBusy: function () { demo('busyBanlanx', !G.sim.scenario().busyBanlanx); },
+    demoEmpty: function () { demo('empty', !G.sim.scenario().empty); }
+  };
+
+  UI.onSlider('bootBri', function (id, v, commit) {
+    if (!commit) return;
+    setConfig({ bootBrightness: v });
+  });
+
+  /* Leaving the wizard without saving (cross, scrim, system back) returns the garland as it was. */
+  S.onSheetClose(function (sh) {
+    if (sh.kind === 'profile' && !sh.saved) B.call('device.probeRawChannel', { deviceId: sh.id, restore: true }).catch(fail);
+  });
+
+  /* Text and number fields commit on change (blur / IME done), not per keystroke. */
+  function change(el) {
+    var kind = el.getAttribute('data-change'), d = S.s.sheet && S.s.sheet.id ? dev() : null, v = el.value.trim();
+    if (kind === 'rename') {
+      if (!v || v === d.name) return;
+      d.name = v;
+      B.call('device.rename', { deviceId: d.id, name: v }).then(function () { S.notify(); }).catch(fail);
+    } else if (kind === 'groupName') {
+      S.s.sheet.draft.name = el.value;
+      S.notify();
+    } else if (kind === 'ledCount') {
+      var r = ledRange(d);
+      setConfig({ ledCount: U.clamp(Math.round(+v) || r[0], r[0], r[1]) });
+    } else if (kind === 'maxPowerMa') {
+      setConfig({ maxPowerMa: U.clamp(Math.round(+v) || POWER_RANGE[0], POWER_RANGE[0], POWER_RANGE[1]) });
+    } else if (kind === 'nlDur') {
+      var nl = Object.assign({ on: false, durMin: 30 }, d.config.nightlight); nl.durMin = U.clamp(Math.round(+v) || 1, 1, 255); setConfig({ nightlight: nl });
+    } else if (kind === 'apSsid') {
+      var c = wledConn(); if (!v || v === c.apSsid) return; c.apSsid = v; setConfig({ wledConn: c });
+    } else if (kind === 'lanHost') {
+      var c2 = wledConn(); if (!v || v === c2.host) return; c2.host = v; setConfig({ wledConn: c2 });
+    }
+  }
+
+  G.screens.sheet = { render: render, actions: actions, change: change };
+})(window.G = window.G || {});

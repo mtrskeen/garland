@@ -1,0 +1,209 @@
+/* Screen 1: home — standalone garlands first, quick favourites, optional groups, first run. */
+(function (G) {
+  'use strict';
+  var S = G.store, B = G.bridge, UI = G.ui, U = G.util, icon = U.icon, esc = U.esc, t = G.i18n.t;
+
+  function adapterNotices(s) {
+    var out = '';
+    if (s.adapter === 'off') {
+      out += '<div class="notice err">' + icon('bt') + '<div><b>' + t('home.bleOffTitle') + '</b><p>' + t('home.bleOffText') + '</p>' +
+        '<div class="actions"><button class="btn primary" data-act="enableBle">' + t('home.bleOffAction') + '</button></div></div></div>';
+    } else if (s.adapter === 'permissions_missing') {
+      out += '<div class="notice warn">' + icon('lock') + '<div><b>' + t('home.permTitle') + '</b><p>' + t('home.permText') + '</p>' +
+        '<div class="actions"><button class="btn primary" data-act="enableBle">' + t('home.permAction') + '</button></div></div></div>';
+    }
+    if (s.lan === 'unavailable' && s.order.some(function (id) { var d = s.devices[id]; return S.isWifi(d) && !S.isAp(d); })) {
+      out += '<div class="notice warn">' + icon('wifi') + '<div><b>' + t('home.lanOffTitle') + '</b><p>' + t('home.lanOffText') + '</p></div></div>';
+    }
+    return out ? '<div class="stack mt-2">' + out + '</div>' : '';
+  }
+
+  function favChips(s) {
+    if (!s.favorites.length) return '';
+    return '<section class="section"><div class="section-h"><h3>' + t('home.favorites') + '</h3></div><div class="chips">' +
+      s.favorites.map(function (f) {
+        var bg = f.preview.length > 1 ? 'conic-gradient(' + f.preview.concat([f.preview[0]]).join(',') + ')' : f.preview[0];
+        return '<button class="chip" data-act="fav" data-arg="' + esc(f.id) + '"><span class="sw" style="background:' + bg + '"></span>' + esc(f.name) + '</button>';
+      }).join('') + '</div></section>';
+  }
+
+  function groupCard(gid) {
+    var s = S.s, g = s.groups[gid], gs = s.groupState[gid], ms = S.members(gid);
+    var online = ms.filter(function (d) { return d.state.connection === 'ready'; }).length;
+    var failed = s.partial[gid] || [];
+    var light = S.groupLight(gid);
+    var meta = esc(t('unit.garlands', { n: ms.length })) + ' · ' + esc(online < ms.length ? t('home.groupOnline', { n: online }) : t('home.groupAllOnline'));
+    if (failed.length) meta = '<span style="color:var(--warn)">' + esc(t('home.groupFailed', { n: failed.length })) + '</span> · ' + meta;
+    return '<div class="card gcard"><div class="gcard-top">' +
+      '<button class="gcard-main" data-act="openGroup" data-arg="' + esc(gid) + '">' + UI.orb(S.groupPaint(gid), { large: true, mic: gs.mode === 'mic' && gs.power }) +
+      '<span class="gcard-text"><span class="gcard-name">' + esc(g.name) + '</span><span class="gcard-meta">' + meta + '</span></span></button>' +
+      UI.toggle(gs.power, 'grpPower', gid, t('common.powerOf', { name: g.name }), !online) + '</div>' +
+      UI.slider({ kind: 'gbright', arg: gid, value: gs.brightness, label: t('common.brightness'), icon: 'sun', fill: light, thin: true, disabled: !gs.power || !online }) +
+      '</div>';
+  }
+
+  /* Every garland is a complete card on its own: power, brightness and, for a WLED that runs its
+     own access point, a one-tap join of that network. */
+  function deviceCard(id) {
+    var d = S.s.devices[id], st = d.state, ready = st.connection === 'ready', join = S.apNeedsJoin(d);
+    var dot = join ? '' : S.connDot(st.connection);
+    var sub = (dot ? '<span class="dot ' + dot + '"></span>' : '') + esc(S.familyName(d.family) + ' · ' + S.modeText(d));
+    var right = join ? '' : UI.toggle(st.power && ready, 'devPower', id, t('common.powerOf', { name: d.name }), !ready);
+    var html = '<div class="card dcard' + (ready ? '' : ' dim') + '"><div class="gcard-top">' +
+      '<button class="gcard-main" data-act="openDevice" data-arg="' + esc(id) + '">' + UI.orb(S.devicePaint(d), { mic: st.activeMode === 'hardware_mic' && st.power && ready }) +
+      '<span class="gcard-text"><span class="drow-name">' + esc(d.name) + '</span><span class="drow-sub">' + sub + '</span></span>' +
+      '<span class="muted" title="' + (S.isWifi(d) ? 'Wi-Fi' : 'Bluetooth') + '">' + icon(S.isWifi(d) ? 'wifi' : 'bt', 's') + '</span></button>' + right + '</div>';
+    if (join) {
+      html += '<button class="btn primary block sm mt-3" data-act="joinAp" data-arg="' + esc(id) + '">' + icon('wifi', 's') + esc(t('home.apJoinTo', { ssid: st.transportMeta.apSsid })) + '</button>';
+    } else if (ready) {
+      var locked = st.activeMode === 'hardware_mic' && !d.caps.supportsMicBrightness;
+      html += UI.slider({ kind: 'dbright', arg: id, value: st.brightness, label: t('common.brightness'), icon: 'sun', fill: S.deviceLight(d), thin: true, disabled: !st.power || locked });
+    }
+    return html + '</div>';
+  }
+
+  function demoPill() {
+    return '<button class="demo-pill" data-act="demo"><span class="dot"></span>' + t('home.demo') + '</button>';
+  }
+
+  function empty(s) {
+    return '<section class="screen' + (s.dir === 'back' ? ' back' : '') + '"><div class="empty">' +
+      '<div class="empty-art"><span></span><span></span><span></span>' + icon('bulb') + '</div>' +
+      '<h2>' + t('home.emptyTitle') + '</h2>' +
+      '<p>' + t('home.emptyText') + '</p>' +
+      '<div class="perm">' +
+      '<div class="perm-row">' + icon('bt') + '<span><b>' + t('home.permBleTitle') + '</b>' + t('home.permBleText') + '</span></div>' +
+      '<div class="perm-row">' + icon('wifi') + '<span><b>' + t('home.permWifiTitle') + '</b>' + t('home.permWifiText') + '</span></div>' +
+      '</div>' +
+      '<button class="btn primary big" data-act="scan">' + icon('plus') + t('home.find') + '</button>' +
+      (s.simulator ? '<div class="mt-4">' + demoPill() + '</div>' : '') +
+      '</div></section>';
+  }
+
+  function render(s) {
+    if (!s.order.length && !s.groupOrder.length) return empty(s);
+    var lit = s.order.filter(function (id) { var d = s.devices[id]; return d.state.power && d.state.connection === 'ready'; }).length;
+    var head = '<header class="home-head"><div><h1>' + t('home.title') + '</h1><p>' +
+      (lit ? esc(t('home.litOf', { n: lit, total: s.order.length })) : t('home.allOff')) + '</p></div>' +
+      '<div class="home-actions">' +
+      '<button class="ibtn filled' + (lit ? ' on' : '') + '" data-act="powerAll" aria-label="' + (lit ? t('home.allOffAction') : t('home.allOnAction')) + '">' + icon('power') + '</button>' +
+      '<button class="ibtn filled" data-act="scan" aria-label="' + t('home.add') + '">' + icon('plus') + '</button></div></header>';
+
+    /* Groups are optional: without any, the section takes no space and only the "+ group" action remains. */
+    var canGroup = s.order.length >= 2;
+    var devs = '<section class="section"><div class="section-h"><h3>' + t('home.garlands') + '</h3>' +
+      (canGroup && !s.groupOrder.length ? '<button class="text-btn" data-act="newGroup">' + icon('plus', 's') + t('home.newGroupShort') + '</button>' : '') +
+      '</div><div class="stack">' + s.order.map(deviceCard).join('') + '</div></section>';
+
+    var groups = s.groupOrder.length ? '<section class="section"><div class="section-h"><h3>' + t('home.groups') + '</h3>' +
+      '<button class="ibtn" data-act="newGroup" aria-label="' + t('home.newGroup') + '">' + icon('plus', 's') + '</button></div>' +
+      '<div class="stack">' + s.groupOrder.map(groupCard).join('') + '</div></section>' : '';
+
+    var foot = '<div class="center mt-5" style="display:flex;justify-content:center;gap:4px;flex-wrap:wrap">' +
+      '<button class="demo-pill" data-act="theme">' + icon('moon', 's') + (document.documentElement.getAttribute('data-theme') === 'light' ? t('home.themeLight') : t('home.themeDark')) + '</button>' +
+      (s.simulator ? demoPill() : '') + '</div>';
+
+    return '<section class="screen' + (s.dir === 'back' ? ' back' : '') + '">' + head + adapterNotices(s) + devs + favChips(s) + groups + foot + '</section>';
+  }
+
+  function readyDevices() { return S.s.order.map(function (id) { return S.s.devices[id]; }).filter(function (d) { return d.state.connection === 'ready'; }); }
+
+  function setDevicePower(d, on) {
+    d.state.power = on;
+    return B.call('device.setPower', { deviceId: d.id, on: on }).catch(function (e) { UI.toast(S.errText(e)); });
+  }
+
+  function setGroupPower(gid, on) {
+    S.s.groupState[gid].power = on;
+    S.members(gid).forEach(function (d) { if (d.state.connection === 'ready') d.state.power = on; });
+    delete S.s.partial[gid];
+    S.notify();
+    return B.call('group.apply', { groupId: gid, action: 'power', on: on }).catch(function (e) { UI.toast(S.errText(e)); });
+  }
+
+  /* Join the controller's own access point (no internet); the core binds WLED sockets to it. */
+  function joinAp(d) {
+    var m = d.state.transportMeta;
+    d.state.connection = 'connecting'; S.notify();
+    return B.call('wled.connectAp', { deviceId: d.id, ssid: m.apSsid }).then(function (r) {
+      m.apJoined = true; if (r && r.ip) m.ip = r.ip;
+      d.state.connection = 'ready'; S.notify();
+      UI.toast(t('home.apJoined', { ssid: m.apSsid }));
+    }).catch(function (e) { d.state.connection = 'disconnected'; S.notify(); UI.toast(S.errText(e)); });
+  }
+
+  var actions = {
+    scan: function () { S.go('scan'); },
+    enableBle: function () {
+      /* The native core shows the Android system prompt (enable Bluetooth / grant permission) on scan start. */
+      B.call('discovery.startScan', { includeUnknown: false }).then(function () { B.call('discovery.stopScan', {}); }).catch(function (e) { UI.toast(S.errText(e)); });
+    },
+    powerAll: function () {
+      var ds = readyDevices();
+      var on = !ds.some(function (d) { return d.state.power; });
+      ds.forEach(function (d) { setDevicePower(d, on); });
+      S.s.groupOrder.forEach(function (gid) { S.s.groupState[gid].power = on; });
+      S.notify();
+      UI.toast(on ? t('home.allOnToast') : t('home.allOffToast'));
+    },
+    devPower: function (id) { var d = S.s.devices[id]; setDevicePower(d, !d.state.power); S.notify(); },
+    grpPower: function (gid) { setGroupPower(gid, !S.s.groupState[gid].power); },
+    joinAp: function (id) { joinAp(S.s.devices[id]); },
+    openDevice: function (id) { prepareUi(S.s.devices[id]); S.go('control', { kind: 'device', id: id }); },
+    openGroup: function (gid) { S.s.ui.tab = 'color'; S.go('control', { kind: 'group', id: gid }); },
+    fav: function (id) {
+      var f = S.s.favorites.filter(function (x) { return x.id === id; })[0];
+      B.call('favorite.apply', { favoriteId: id }).then(function () {
+        if (f && f.target.kind === 'group') {
+          var gs = S.s.groupState[f.target.id];
+          gs.power = true;
+          var p = S.presetById(f.snapshot.preset);
+          if (p && p.mic) { gs.mode = 'mic'; gs.micOn = true; gs.micPresetId = p.id; } else if (p) { gs.mode = 'preset'; gs.presetId = p.id; }
+          if (f.snapshot.brightness != null) gs.brightness = f.snapshot.brightness;
+        }
+        UI.toast(t('home.favApplied', { name: f ? f.name : '' }));
+        S.notify();
+      }).catch(function (e) { UI.toast(S.errText(e)); });
+    },
+    newGroup: function () { S.s.sheet = { kind: 'group', id: null }; S.notify(); },
+    demo: function () { S.s.sheet = { kind: 'demo' }; S.notify(); },
+    theme: function () {
+      var light = document.documentElement.getAttribute('data-theme') !== 'light';
+      G.app.setTheme(light ? 'light' : 'dark');
+    }
+  };
+
+  function defaultTab(d) {
+    if (d.state.activeMode === 'scene' || d.state.activeMode === 'preset') return 'scenes';
+    if (d.state.activeMode === 'hardware_mic') return 'mic';
+    return 'color';
+  }
+
+  /* Open a device on the panel that matches what it is doing now. */
+  function prepareUi(d) {
+    var u = S.s.ui;
+    u.tab = defaultTab(d);
+    u.colorMode = d.state.activeMode === 'white_cct' ? 'white' : 'rgb';
+    u.slot = 0;
+    u.sceneCat = 'all';
+    u.wledView = d.state.activeMode === 'preset' ? 'presets' : 'effects';
+  }
+
+  UI.onSlider('gbright', function (gid, v, commit) {
+    var gs = S.s.groupState[gid];
+    gs.brightness = v;
+    S.members(gid).forEach(function (d) { if (d.state.connection === 'ready' && !(d.state.activeMode === 'hardware_mic' && !d.caps.supportsMicBrightness)) d.state.brightness = v; });
+    B.set('group.apply', { groupId: gid, action: 'brightness', pct: v, commit: commit });
+    if (commit) S.notify();
+  });
+
+  UI.onSlider('dbright', function (id, v, commit) {
+    var d = S.s.devices[id];
+    d.state.brightness = v;
+    B.set('device.setBrightness', { deviceId: id, pct: v, commit: commit });
+    if (commit) S.notify();
+  });
+
+  G.screens = G.screens || {};
+  G.screens.home = { render: render, actions: actions, defaultTab: defaultTab, prepareUi: prepareUi, joinAp: joinAp };
+})(window.G = window.G || {});

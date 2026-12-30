@@ -1,0 +1,70 @@
+/* Garland design tokens. Dark is the default theme; [data-theme="light"] switches to light.
+   No external fonts: system UI stack (Roboto on Android). */
+:root {
+  color-scheme: dark;
+  --font: system-ui, -apple-system, "Roboto", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "Roboto Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+
+  --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-15: 15px;
+  --fs-17: 17px; --fs-20: 20px; --fs-28: 28px;
+
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px;
+  --sp-5: 20px; --sp-6: 24px; --sp-8: 32px;
+
+  --r-s: 10px; --r-m: 14px; --r-l: 20px; --r-xl: 28px; --r-pill: 999px;
+  --tap: 44px; --tap-l: 56px;
+
+  /* System bars: CSS safe areas, or the values the Android host sets for an edge-to-edge WebView
+     (window.GarlandUI.setInsets fills --android-inset-*). */
+  --inset-top: max(env(safe-area-inset-top, 0px), var(--android-inset-top, 0px));
+  --inset-bottom: max(env(safe-area-inset-bottom, 0px), var(--android-inset-bottom, 0px));
+
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --t-fast: 120ms; --t: 200ms; --t-slow: 320ms;
+
+  /* Colour of the light currently in focus; set at runtime. */
+  --glow-rgb: 255, 180, 107;
+  --glow-a: .26;
+
+  --bg: #0b0c0e;
+  --surface: #15171a;
+  --surface-2: #1c1f23;
+  --surface-3: #25292e;
+  --line: rgba(255, 255, 255, .07);
+  --line-2: rgba(255, 255, 255, .13);
+  --text: #ecedef;
+  --text-2: #a0a5ac;
+  --text-3: #868c94;
+  --primary: #f2eee7;
+  --on-primary: #0b0c0e;
+  --ok: #86d39a;
+  --warn: #e8b766;
+  --danger: #ef7d6d;
+  --warn-bg: rgba(232, 183, 102, .10);
+  --danger-bg: rgba(239, 125, 109, .10);
+  --scrim: rgba(0, 0, 0, .55);
+  --shadow: 0 12px 32px rgba(0, 0, 0, .5);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --glow-a: .22;
+  --bg: #f3f2ef;
+  --surface: #ffffff;
+  --surface-2: #efeeea;
+  --surface-3: #e4e2dd;
+  --line: rgba(0, 0, 0, .07);
+  --line-2: rgba(0, 0, 0, .13);
+  --text: #141518;
+  --text-2: #565b62;
+  --text-3: #6c7178;
+  --primary: #17191c;
+  --on-primary: #f6f5f2;
+  --ok: #2f8a4b;
+  --warn: #9a6512;
+  --danger: #c2412f;
+  --warn-bg: rgba(170, 110, 20, .10);
+  --danger-bg: rgba(194, 65, 47, .08);
+  --scrim: rgba(20, 20, 20, .35);
+  --shadow: 0 12px 32px rgba(0, 0, 0, .14);
+}

@@ -1,0 +1,195 @@
+/* Boot, rendering, event delegation, ambient light and the API the Android host calls. */
+(function (G) {
+  'use strict';
+  var U = G.util, S = G.store, B = G.bridge, UI = G.ui, t = G.i18n.t;
+  var root = document.documentElement;
+  var app, sheetWrap, sheetEl, glowEl;
+  var lastKey = '', lastPanel = '';
+
+  /* ---------- theme ---------- */
+  var THEME_KEY = 'garland.theme';
+  function initTheme() {
+    if (root.hasAttribute('data-theme')) return; /* host (or preview canvas) decided */
+    var t = 'dark';
+    try { t = localStorage.getItem(THEME_KEY) || 'dark'; } catch (e) { /* storage disabled */ }
+    root.setAttribute('data-theme', t === 'light' ? 'light' : 'dark');
+  }
+  function setTheme(t) {
+    root.setAttribute('data-theme', t === 'light' ? 'light' : 'dark');
+    try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* storage disabled */ }
+    S.notify();
+  }
+
+  /* ---------- ambient light ---------- */
+  var glowOff = null;
+  function setGlow(rgb) {
+    if (!glowEl) return;
+    if (!rgb) { if (glowOff !== true) { glowEl.classList.add('off'); glowOff = true; } return; }
+    root.style.setProperty('--glow-rgb', U.rgbStr(rgb));
+    if (glowOff !== false) { glowEl.classList.remove('off'); glowOff = false; }
+  }
+  function glowFor(s) {
+    var c = S.current();
+    if (c.screen === 'home') return S.averageLight();
+    if (c.screen === 'control') return c.kind === 'group' ? S.groupLight(c.id) : (s.devices[c.id] ? S.deviceLight(s.devices[c.id]) : null);
+    if (c.screen === 'diag' && s.devices[c.id]) return S.deviceLight(s.devices[c.id]);
+    return S.averageLight();
+  }
+
+  /* ---------- render ---------- */
+  function keepScroll(container) {
+    return U.$$('.chips, .members, .log, .swatches', container).map(function (el) { return [el.scrollLeft, el.scrollTop]; });
+  }
+  function restoreScroll(container, saved) {
+    var els = U.$$('.chips, .members, .log, .swatches', container);
+    if (els.length !== saved.length) return;
+    els.forEach(function (el, i) { el.scrollLeft = saved[i][0]; el.scrollTop = saved[i][1]; });
+  }
+
+  function render(s) {
+    if (!s.ready) return;
+    var c = S.current();
+    var scr = G.screens[c.screen];
+    var key = c.screen + '|' + (c.kind || '') + '|' + (c.id || '') + '|' + s.stack.length;
+    var navigated = key !== lastKey;
+
+    var ae = document.activeElement;
+    var focus = ae && ae.id && ae.tagName === 'INPUT' ? { id: ae.id, v: ae.value, a: ae.selectionStart, b: ae.selectionEnd } : null;
+
+    var saved = navigated ? [] : keepScroll(app);
+    app.innerHTML = scr.render(s);
+    var screenEl = app.firstElementChild;
+    if (navigated && screenEl) screenEl.classList.add('anim');
+    var panel = app.querySelector('.panel');
+    var panelKey = key + '|' + (panel ? panel.getAttribute('data-panel') : '');
+    if (panel && panelKey !== lastPanel && !navigated) panel.classList.add('anim');
+    lastPanel = panelKey;
+    if (!navigated) restoreScroll(app, saved);
+
+    var sheetHtml = G.screens.sheet.render(s);
+    if (sheetHtml) {
+      var sSaved = keepScroll(sheetEl), top = sheetEl.scrollTop;
+      sheetEl.innerHTML = sheetHtml;
+      restoreScroll(sheetEl, sSaved);
+      sheetEl.scrollTop = top;
+      sheetWrap.classList.add('open');
+      sheetWrap.setAttribute('aria-hidden', 'false');
+    } else if (sheetWrap.classList.contains('open')) {
+      sheetWrap.classList.remove('open');
+      sheetWrap.setAttribute('aria-hidden', 'true');
+    }
+
+    if (focus) {
+      var el = document.getElementById(focus.id);
+      if (el) { el.value = focus.v; el.focus(); try { el.setSelectionRange(focus.a, focus.b); } catch (e) { /* not a text input */ } }
+    }
+
+    fixWheels();
+    setGlow(glowFor(s));
+    onScroll();
+
+    if (navigated) {
+      lastKey = key;
+      if (c.screen === 'scan') G.screens.scan.start();
+      if (c.screen === 'diag') { if (G.sim && s.simulator) G.sim.setDiag(true); G.screens.diag.capture(false); }
+    }
+  }
+
+  /* The wheel's size depends on the viewport; place the thumb after layout. */
+  function fixWheels() {
+    U.$$('[data-wheel]').forEach(function (w) {
+      var h = +w.getAttribute('data-h'), sat = +w.getAttribute('data-s');
+      UI.placeWheelThumb(w, h, sat, U.hsv2rgb(h, sat, 1));
+    });
+  }
+
+  function onScroll() {
+    var bar = app && app.querySelector('.bar');
+    if (bar) bar.classList.toggle('stuck', window.scrollY > 4);
+  }
+
+  /* ---------- events ---------- */
+  function handlerFor(el) {
+    var act = el.getAttribute('data-act');
+    var inSheet = !!el.closest('.sheet');
+    var primary = inSheet ? G.screens.sheet.actions : G.screens[S.current().screen].actions;
+    return primary[act] || G.screens.sheet.actions[act] || null;
+  }
+
+  function bindEvents() {
+    document.addEventListener('click', function (e) {
+      var el = e.target.closest('[data-act]');
+      if (!el || el.disabled) return;
+      var fn = handlerFor(el);
+      if (fn) { e.preventDefault(); fn(el.getAttribute('data-arg'), el); }
+    });
+    document.addEventListener('submit', function (e) {
+      var f = e.target;
+      if (f.getAttribute('data-form') === 'probe') { e.preventDefault(); G.screens.scan.submit(f); }
+      if (f.getAttribute('data-form') === 'ap') { e.preventDefault(); G.screens.scan.submitAp(f); }
+    });
+    document.addEventListener('change', function (e) {
+      if (e.target.hasAttribute && e.target.hasAttribute('data-change')) G.screens.sheet.change(e.target);
+    });
+    document.addEventListener('input', function (e) {
+      var el = e.target;
+      if (el.getAttribute && el.getAttribute('data-change') === 'groupName' && S.s.sheet && S.s.sheet.draft) {
+        S.s.sheet.draft.name = el.value;
+        var btn = sheetEl.querySelector('[data-act="saveGroup"]');
+        if (btn) btn.disabled = !(el.value.trim() && S.s.sheet.draft.members.length);
+      }
+    });
+    sheetWrap.querySelector('.sheet-scrim').addEventListener('click', function () { S.back(); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') S.back(); });
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', fixWheels);
+    B.on('bridge.error', function (p) { UI.toast(S.errText(p.error)); });
+  }
+
+  /* ---------- boot ---------- */
+  function boot() {
+    app = document.getElementById('app');
+    sheetWrap = document.getElementById('sheet');
+    sheetEl = sheetWrap.querySelector('.sheet');
+    glowEl = document.querySelector('.glow');
+    G.i18n.setLocale(navigator.languages || [navigator.language]);
+    initTheme();
+    bindEvents();
+    S.subscribe(render);
+
+    var forceSim = /[?&]sim=1/.test(location.search);
+    function go() {
+      S.bootstrap().catch(function (e) {
+        app.innerHTML = '<section class="screen"><div class="empty"><h2>' + t('app.startFailed') + '</h2><p>' + U.esc(S.errText(e)) + '</p></div></section>';
+      });
+    }
+    if (!forceSim && B.attachNative()) { go(); return; }
+    /* Give the host a moment to hand over a WebMessagePort; otherwise run the offline simulator. */
+    var done = false;
+    B.on('bridge.ready', function () { if (!done) { done = true; go(); } });
+    setTimeout(function () {
+      if (done) return;
+      done = true;
+      if (G.sim) B.useSimulator(G.sim);
+      go();
+    }, forceSim ? 0 : 120);
+  }
+
+  G.app = { setGlow: setGlow, setTheme: setTheme };
+
+  /* Called by the Android host: back button (returns false when the app should close), theme,
+     language and system bar insets. */
+  window.GarlandUI = {
+    back: function () { return S.back(); },
+    setTheme: setTheme,
+    setLocale: function (tag) { G.i18n.setLocale([tag]); S.notify(); },
+    /* Edge-to-edge WebView: the host passes system bar heights in CSS pixels. */
+    setInsets: function (top, bottom) {
+      root.style.setProperty('--android-inset-top', (+top || 0) + 'px');
+      root.style.setProperty('--android-inset-bottom', (+bottom || 0) + 'px');
+    }
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})(window.G = window.G || {});
