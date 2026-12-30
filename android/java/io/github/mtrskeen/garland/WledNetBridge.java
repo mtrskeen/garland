@@ -312,23 +312,86 @@ public final class WledNetBridge {
         }
     }
 
-    private boolean isOfflineWifiNetwork(Network net) {
-        if (cm == null || net == null) return false;
+    /**
+     * Returns an already-connected Wi-Fi network ONLY if it is safely identified as the
+     * requested controller AP: either its SSID matches cleanSsid or it has no
+     * NET_CAPABILITY_INTERNET (autonomous controller AP). Never falls back to a home router.
+     */
+    @SuppressWarnings("deprecation")
+    private Network findExistingApWifiNetwork(String cleanSsid) {
+        if (cm == null) return null;
+        boolean ssidMatches = isAlreadyOnSsid(cleanSsid);
         try {
-            NetworkCapabilities caps = cm.getNetworkCapabilities(net);
-            return caps != null
-                && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-                && !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+            Network active = cm.getActiveNetwork();
+            if (active != null) {
+                NetworkCapabilities caps = cm.getNetworkCapabilities(active);
+                if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    if (ssidMatches || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                        return active;
+                    }
+                }
+            }
+            for (Network net : cm.getAllNetworks()) {
+                if (net == null) continue;
+                NetworkCapabilities caps = cm.getNetworkCapabilities(net);
+                if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                        return net;
+                    }
+                    if (ssidMatches) {
+                        return net;
+                    }
+                }
+            }
         } catch (Exception ignored) {
-            return false;
         }
+        return null;
     }
 
     private String bindExistingWifiForAp(Network wifiNet, String cleanSsid) {
+        disconnectAp();
+        ConnectivityManager.NetworkCallback watchCb = new ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onLost(Network network) {
+                ConnectivityManager.NetworkCallback toUnregister = null;
+                boolean lostActive = false;
+                synchronized (apLock) {
+                    if (network.equals(apNetwork)) {
+                        try { cm.bindProcessToNetwork(null); } catch (Exception ignored) {}
+                        apNetwork = null;
+                        activeApSsid = "";
+                        if (apCallback == this) {
+                            toUnregister = this;
+                            apCallback = null;
+                        }
+                        lostActive = true;
+                    }
+                }
+                if (toUnregister != null) {
+                    try { cm.unregisterNetworkCallback(toUnregister); } catch (Exception ignored) {}
+                }
+                if (lostActive) {
+                    NativeCore c = core;
+                    if (c != null) {
+                        c.nativeOnLanState(isWifiAvailable() ? "wifi" : "unavailable", "", "");
+                    }
+                }
+            }
+        };
+        NetworkRequest watchReq = new NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build();
         synchronized (apLock) {
             apNetwork = wifiNet;
             activeApSsid = cleanSsid;
+            apCallback = watchCb;
             if (cm != null) {
+                try {
+                    cm.registerNetworkCallback(watchReq, watchCb);
+                } catch (Exception ignored) {
+                    apCallback = null;
+                }
                 try {
                     cm.bindProcessToNetwork(wifiNet);
                 } catch (Exception ignored) {
@@ -350,14 +413,14 @@ public final class WledNetBridge {
         String cleanSsid = ssid != null && !ssid.trim().isEmpty() ? ssid.trim() : "WLED-AP";
 
         // Fast path: phone is already connected to this exact Wi-Fi AP via system Wi-Fi.
-        Network existingWifi = findWifiNetwork();
-        if (existingWifi != null && isAlreadyOnSsid(cleanSsid)) {
-            return bindExistingWifiForAp(existingWifi, cleanSsid);
+        Network existingApWifi = findExistingApWifiNetwork(cleanSsid);
+        if (existingApWifi != null && isAlreadyOnSsid(cleanSsid)) {
+            return bindExistingWifiForAp(existingApWifi, cleanSsid);
         }
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            if (existingWifi != null) {
-                return bindExistingWifiForAp(existingWifi, cleanSsid);
+            if (existingApWifi != null) {
+                return bindExistingWifiForAp(existingApWifi, cleanSsid);
             }
             return "ERROR:WLED_AP_CONNECT_FAILED:WifiNetworkSpecifier requires Android 10+";
         }
@@ -439,12 +502,9 @@ public final class WledNetBridge {
                 if (apCallback == cb) apCallback = null;
                 if (apLatch == latch) apLatch = null;
             }
-            Network fallbackWifi = findWifiNetwork();
-            if (fallbackWifi != null) {
-                if (isOfflineWifiNetwork(fallbackWifi)) {
-                    return bindExistingWifiForAp(fallbackWifi, cleanSsid);
-                }
-                return extractGatewayCandidates(fallbackWifi);
+            Network fallbackAp = findExistingApWifiNetwork(cleanSsid);
+            if (fallbackAp != null) {
+                return bindExistingWifiForAp(fallbackAp, cleanSsid);
             }
             return "ERROR:WLED_AP_CONNECT_FAILED:" + e.getMessage();
         }
@@ -469,14 +529,11 @@ public final class WledNetBridge {
         }
         if (!ok) {
             disconnectAp();
-            // Fallback: if the phone is already on a Wi-Fi network (e.g. joined WLED AP manually
-            // while cellular data stayed active), bind if offline and let Go probe gateway candidates.
-            Network fallbackWifi = findWifiNetwork();
-            if (fallbackWifi != null) {
-                if (isOfflineWifiNetwork(fallbackWifi)) {
-                    return bindExistingWifiForAp(fallbackWifi, cleanSsid);
-                }
-                return extractGatewayCandidates(fallbackWifi);
+            // Fallback ONLY if the phone is already on an autonomous offline AP (no NET_CAPABILITY_INTERNET)
+            // or exact matching SSID — never fall back to a home router with internet.
+            Network fallbackAp = findExistingApWifiNetwork(cleanSsid);
+            if (fallbackAp != null) {
+                return bindExistingWifiForAp(fallbackAp, cleanSsid);
             }
             return "ERROR:WLED_AP_CONNECT_FAILED:Could not join " + cleanSsid;
         }

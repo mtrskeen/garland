@@ -82,6 +82,7 @@ type Engine struct {
 	engineCancel     context.CancelFunc
 	autoConnWg       sync.WaitGroup
 	autoConnMu       sync.Mutex
+	autoConnClosed   bool
 	autoConnInFlight map[string]bool
 	bleConnSem       chan struct{}
 }
@@ -175,6 +176,9 @@ func (e *Engine) paceForDevice(dev *model.Device) time.Duration {
 
 // Close shuts down active scans, background auto-connects, diagnostic sessions, WebSocket loops, and per-device command queues.
 func (e *Engine) Close() {
+	e.autoConnMu.Lock()
+	e.autoConnClosed = true
+	e.autoConnMu.Unlock()
 	if e.engineCancel != nil {
 		e.engineCancel()
 	}
@@ -258,7 +262,10 @@ func (e *Engine) NotifyLANState(network, ssid, apSsid string) {
 // (mode: "all" | "ble" | "lan") without blocking Bootstrap or popping error toasts.
 // Concurrent BLE GATT connects are capped at 2 to prevent Android BLE status 133 storms.
 func (e *Engine) AutoConnectSaved(mode string) {
-	if e.engineCtx == nil || e.engineCtx.Err() != nil {
+	e.autoConnMu.Lock()
+	closed := e.autoConnClosed
+	e.autoConnMu.Unlock()
+	if closed || e.engineCtx == nil || e.engineCtx.Err() != nil {
 		return
 	}
 	bleState := "off"
@@ -304,14 +311,14 @@ func (e *Engine) AutoConnectSaved(mode string) {
 		}
 
 		e.autoConnMu.Lock()
-		if e.autoConnInFlight[id] {
+		if e.autoConnClosed || e.autoConnInFlight[id] {
 			e.autoConnMu.Unlock()
 			continue
 		}
 		e.autoConnInFlight[id] = true
+		e.autoConnWg.Add(1)
 		e.autoConnMu.Unlock()
 
-		e.autoConnWg.Add(1)
 		go func(devID string, devRT *deviceRuntime, isBLE bool) {
 			defer e.autoConnWg.Done()
 			defer func() {
@@ -374,8 +381,6 @@ func (e *Engine) AutoConnectSaved(mode string) {
 // Bootstrap returns the initial state payload for app.getBootstrap.
 func (e *Engine) Bootstrap() model.BootstrapPayload {
 	e.mu.RLock()
-	defer e.mu.RUnlock()
-
 	devs := make([]model.Device, 0, len(e.order))
 	for _, id := range e.order {
 		if rt := e.devices[id]; rt != nil {
@@ -390,6 +395,7 @@ func (e *Engine) Bootstrap() model.BootstrapPayload {
 	}
 	favs := append([]model.Favorite(nil), e.favorites...)
 	presets := append([]model.CrossPreset(nil), e.presets...)
+	e.mu.RUnlock()
 
 	bleState := "on"
 	if e.ble != nil {
@@ -415,7 +421,7 @@ func (e *Engine) Bootstrap() model.BootstrapPayload {
 		Presets:   presets,
 	}
 	if len(devs) > 0 {
-		go e.AutoConnectSaved("all")
+		e.AutoConnectSaved("all")
 	}
 	return payload
 }

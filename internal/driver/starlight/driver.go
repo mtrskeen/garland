@@ -193,33 +193,48 @@ func (d *Driver) writeRetry(ctx context.Context, frame []byte, note string, atte
 	return err
 }
 
-func (d *Driver) unblankIfNeeded(ctx context.Context) error {
+func (d *Driver) restoreHardwareLight(ctx context.Context, restoreBri bool) error {
 	d.mu.Lock()
 	wasBlanked := d.hwBlanked
-	bri := d.dev.State.Brightness
-	d.hwBlanked = false
+	userBri := clampInt(d.dev.State.Brightness, 1, 100)
+	prevHwBri := d.lastHwBri
 	d.mu.Unlock()
 
-	if !wasBlanked {
+	needBri := restoreBri && (wasBlanked || (prevHwBri >= 0 && prevHwBri != userBri))
+	if !wasBlanked && !needBri {
 		return nil
 	}
-	if err := d.writeFrame(ctx, proto.Power(true), "Выход из паузы вспышки (0x01 01)"); err != nil {
-		return err
+	if wasBlanked {
+		if err := d.writeFrame(ctx, proto.Power(true), "Выход из паузы вспышки (0x01 01)"); err != nil {
+			return err
+		}
+		d.mu.Lock()
+		d.hwBlanked = false
+		d.mu.Unlock()
+		if err := sleepCtx(ctx, interFrameDelay); err != nil {
+			return err
+		}
 	}
-	if err := sleepCtx(ctx, interFrameDelay); err != nil {
-		return err
+	if needBri {
+		lvl := uint16(userBri * 10)
+		if lvl < proto.MinBrightness {
+			lvl = proto.MinBrightness
+		}
+		if err := d.writeFrame(ctx, proto.Brightness(lvl), fmt.Sprintf("Восстановление яркости %d/1000 (0x05)", lvl)); err != nil {
+			return err
+		}
+		d.mu.Lock()
+		d.lastHwBri = userBri
+		d.mu.Unlock()
+		if err := sleepCtx(ctx, interFrameDelay); err != nil {
+			return err
+		}
 	}
-	lvl := uint16(clampInt(bri, 1, 100) * 10)
-	if lvl < proto.MinBrightness {
-		lvl = proto.MinBrightness
-	}
-	if err := d.writeFrame(ctx, proto.Brightness(lvl), fmt.Sprintf("Восстановление яркости %d/1000 (0x05)", lvl)); err != nil {
-		return err
-	}
-	d.mu.Lock()
-	d.lastHwBri = bri
-	d.mu.Unlock()
-	return sleepCtx(ctx, interFrameDelay)
+	return nil
+}
+
+func (d *Driver) unblankIfNeeded(ctx context.Context) error {
+	return d.restoreHardwareLight(ctx, true)
 }
 
 func (d *Driver) onNotify(_ string, data []byte) {
@@ -271,7 +286,24 @@ func (d *Driver) SetPower(ctx context.Context, on bool) error {
 	d.mu.Lock()
 	d.hwBlanked = false
 	d.dev.State.Power = on
+	userBri := clampInt(d.dev.State.Brightness, 1, 100)
+	needBri := on && d.lastHwBri >= 0 && d.lastHwBri != userBri
 	d.mu.Unlock()
+	if needBri {
+		if err := sleepCtx(ctx, interFrameDelay); err != nil {
+			return err
+		}
+		lvl := uint16(userBri * 10)
+		if lvl < proto.MinBrightness {
+			lvl = proto.MinBrightness
+		}
+		if err := d.writeFrame(ctx, proto.Brightness(lvl), fmt.Sprintf("Восстановление яркости %d/1000 (0x05)", lvl)); err != nil {
+			return err
+		}
+		d.mu.Lock()
+		d.lastHwBri = userBri
+		d.mu.Unlock()
+	}
 	return nil
 }
 
@@ -420,7 +452,7 @@ func (d *Driver) StreamPhoneMicColor(ctx context.Context, r, g, b byte) error {
 // SetCCT synthesizes calibrated 6500K..2700K white for 3-wire RGB fairy lights via
 // 0x04 + (when needed, after a 40 ms gap) 0x05 instead of raw 0x13 (whose 360° wraps to cold blue).
 func (d *Driver) SetCCT(ctx context.Context, warmthPct, whiteLevelPct int) error {
-	if err := d.unblankIfNeeded(ctx); err != nil {
+	if err := d.restoreHardwareLight(ctx, false); err != nil {
 		return err
 	}
 	warmthPct = clampInt(warmthPct, 0, 100)

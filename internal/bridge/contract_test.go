@@ -1199,3 +1199,119 @@ func TestV120AutoConnectLastStateMultiGatewayAPAndCollapsedProfiles(t *testing.T
 		t.Fatal("expected Bootstrap() to auto-connect saved BLE garland in background")
 	}
 }
+
+func TestV120RegressionsDimmedBrightnessRestoreAndAutoConnectCloseRace(t *testing.T) {
+	// Regression 1: Star Lighting PhoneMicPulse (952) dims hardware 0x05 without setting hwBlanked.
+	// Leaving pulse into SetColor or SetScene MUST restore user's 80% brightness (0x05 800/1000).
+	dataDir := t.TempDir()
+	ble := transport.NewVirtualBLEAdapter()
+	slMAC := "02:00:57:00:00:88"
+	slDev := &transport.VirtualBLEDevice{
+		ScanEvent: transport.BLEScanEvent{
+			MAC:        slMAC,
+			Name:       "SL-Pulse",
+			RSSI:       -60,
+			ScanRecord: []byte{0x02, 0x01, 0x06, 0x06, 0xFF, 0x15, 0x35, 0x01, 0x02, 0x08},
+		},
+		MTU: 64,
+		Services: []model.GattService{{
+			UUID: slproto.ServiceUUID,
+			Chars: []model.GattChar{
+				{UUID: slproto.WriteCharUUID, Props: []string{"W", "WNR"}},
+				{UUID: slproto.NotifyCharUUID, Props: []string{"N"}, Desc: []string{"2902"}},
+			},
+		}},
+	}
+	ble.AddDevice(slDev)
+
+	audio := &transport.NoopAudioAdapter{}
+	eng, err := core.New(core.Options{DataDir: dataDir, BLE: ble, Net: transport.NewDefaultNetAdapter(), Audio: audio, MinWriteInterval: 10 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("core.New: %v", err)
+	}
+	disp := bridge.New(eng, nil)
+
+	mustRPC(t, disp, "discovery.startScan", map[string]any{"includeUnknown": false})
+	mustRPC(t, disp, "discovery.stopScan", nil)
+	mustRPC(t, disp, "device.add", map[string]any{"address": slMAC})
+	mustRPC(t, disp, "device.setBrightness", map[string]any{"deviceId": slMAC, "pct": 80, "commit": true})
+
+	// Enter PhoneMicPulse (952) and send quiet frame so hardware brightness 0x05 dims way below 80%.
+	mustRPC(t, disp, "device.setHardwareMic", map[string]any{
+		"deviceId":       slMAC,
+		"enabled":        true,
+		"nativeEffectId": model.PhoneMicPulse,
+		"primaryColor":   map[string]any{"r": 255, "g": 80, "b": 40},
+		"sensitivityPct": 50,
+	})
+	slDev.ClearWrites()
+	eng.OnPhoneAudioFrame(20, false)
+	time.Sleep(80 * time.Millisecond)
+
+	var sawDimmed05 bool
+	for _, w := range slDev.Writes() {
+		if len(w.Data) == 10 && w.Data[1] == 0x05 {
+			lvl := int(w.Data[3])<<8 | int(w.Data[4])
+			if lvl < 400 {
+				sawDimmed05 = true
+			}
+		}
+	}
+	if !sawDimmed05 {
+		t.Fatalf("expected PhoneMicPulse quiet frame to dim hardware 0x05 below 400/1000, writes=%+v", slDev.Writes())
+	}
+
+	// Exit directly into SetScene (without hwBlanked being true): hardware 0x05 MUST restore to 800/1000.
+	slDev.ClearWrites()
+	mustRPC(t, disp, "device.setScene", map[string]any{"deviceId": slMAC, "nativeId": 57})
+	var sawRestored800 bool
+	for _, w := range slDev.Writes() {
+		if bytes.Equal(w.Data, slproto.Brightness(800)) {
+			sawRestored800 = true
+		}
+	}
+	if !sawRestored800 {
+		t.Fatalf("leaving dimmed PhoneMicPulse into SetScene must restore 0x05 brightness to 800/1000, writes=%+v", slDev.Writes())
+	}
+
+	// Repeat for SoftSceneCandle -> SetColor restore check.
+	mustRPC(t, disp, "device.setHardwareMic", map[string]any{
+		"deviceId":       slMAC,
+		"enabled":        true,
+		"nativeEffectId": model.PhoneMicPulse,
+		"primaryColor":   map[string]any{"r": 40, "g": 120, "b": 255},
+		"sensitivityPct": 50,
+	})
+	eng.OnPhoneAudioFrame(10, false)
+	time.Sleep(80 * time.Millisecond)
+	slDev.ClearWrites()
+	mustRPC(t, disp, "device.setColor", map[string]any{"deviceId": slMAC, "r": 255, "g": 100, "b": 50, "commit": true})
+	sawRestored800 = false
+	for _, w := range slDev.Writes() {
+		if bytes.Equal(w.Data, slproto.Brightness(800)) {
+			sawRestored800 = true
+		}
+	}
+	if !sawRestored800 {
+		t.Fatalf("leaving dimmed PhoneMicPulse into SetColor must restore 0x05 brightness to 800/1000, writes=%+v", slDev.Writes())
+	}
+	eng.Close()
+
+	// Regression 2: Concurrent Bootstrap()/AutoConnectSaved() + Close() must never race on WaitGroup under -race.
+	for i := 0; i < 15; i++ {
+		e2, err := core.New(core.Options{DataDir: dataDir, BLE: ble, Net: transport.NewDefaultNetAdapter(), MinWriteInterval: 5 * time.Millisecond})
+		if err != nil {
+			t.Fatalf("core.New iter %d: %v", i, err)
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_ = e2.Bootstrap()
+			e2.AutoConnectSaved("all")
+			e2.NotifyBLEAdapterState("on")
+			e2.NotifyLANState("wifi", "", "")
+		}()
+		e2.Close()
+		<-done
+	}
+}
