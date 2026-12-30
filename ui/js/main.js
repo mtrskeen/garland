@@ -91,7 +91,7 @@
     if (navigated) {
       lastKey = key;
       if (c.screen === 'scan') G.screens.scan.start();
-      if (c.screen === 'diag') { if (G.sim && s.simulator) G.sim.setDiag(true); G.screens.diag.capture(false); }
+      if (c.screen === 'diag') G.screens.diag.enter();
     }
   }
 
@@ -127,23 +127,64 @@
       var f = e.target;
       if (f.getAttribute('data-form') === 'probe') { e.preventDefault(); G.screens.scan.submit(f); }
       if (f.getAttribute('data-form') === 'ap') { e.preventDefault(); G.screens.scan.submitAp(f); }
+      if (f.getAttribute('data-form') === 'diagHex') { e.preventDefault(); G.screens.diag.submitHex(f); }
     });
     document.addEventListener('change', function (e) {
       if (e.target.hasAttribute && e.target.hasAttribute('data-change')) G.screens.sheet.change(e.target);
     });
     document.addEventListener('input', function (e) {
       var el = e.target;
-      if (el.getAttribute && el.getAttribute('data-change') === 'groupName' && S.s.sheet && S.s.sheet.draft) {
+      if (!el || !el.getAttribute) return;
+      if (el.getAttribute('data-change') === 'groupName' && S.s.sheet && S.s.sheet.draft) {
         S.s.sheet.draft.name = el.value;
         var btn = sheetEl.querySelector('[data-act="saveGroup"]');
         if (btn) btn.disabled = !(el.value.trim() && S.s.sheet.draft.members.length);
       }
+      var inp = el.getAttribute('data-input');
+      if (inp === 'scanQuery') { S.s.scan.query = el.value; S.notify(); }
+      else if (inp === 'diagHex') { S.s.diag.hex = el.value; }
+      else if (inp === 'diagReactNote') { S.s.diag.reactNote = el.value; }
     });
     sheetWrap.querySelector('.sheet-scrim').addEventListener('click', function () { S.back(); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') S.back(); });
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', fixWheels);
     B.on('bridge.error', function (p) { UI.toast(S.errText(p.error)); });
+  }
+
+  function resetRuntimeState() {
+    S.s.sheet = null;
+    S.s.stack = [{ screen: 'home' }];
+    S.s.scan = { found: [], scanning: false, error: null, adding: {}, query: '', hideWeak: false, hideUnnamed: false };
+    S.s.diag = { deviceId: null, mode: 'ble', session: null, http: null, frames: [], paused: false, dump: null, busy: false, error: null, selSvc: '', selChr: '', hex: '', probeBusy: false, reactOpen: false, reactKind: 'turned_on', reactNote: '' };
+    S.s.partial = {};
+    S.s.groupState = {};
+    lastKey = '';
+  }
+
+  function leaveCurrent() {
+    var cur = S.current();
+    if (cur.screen === 'scan') G.screens.scan.stop();
+    if (cur.screen === 'diag') G.screens.diag.leave();
+  }
+
+  function enterDemo() {
+    if (!G.sim || S.s.simulator) return;
+    leaveCurrent();
+    if (typeof G.sim.reset === 'function') G.sim.reset();
+    B.enterDemo(G.sim);
+    resetRuntimeState();
+    S.bootstrap().then(function () { UI.toast(t('demo.entered')); }).catch(function (e) { UI.toast(S.errText(e)); });
+  }
+
+  function exitDemo() {
+    if (!S.s.simulator || !B.hasNative()) return;
+    leaveCurrent();
+    if (G.sim && typeof G.sim.stop === 'function') G.sim.stop();
+    if (!B.exitDemo()) return;
+    S.s.simulator = false;
+    resetRuntimeState();
+    S.bootstrap().then(function () { UI.toast(t('demo.exited')); }).catch(function (e) { UI.toast(S.errText(e)); });
   }
 
   /* ---------- boot ---------- */
@@ -168,19 +209,14 @@
        If the native WebMessagePort arrives later (>120 ms), switch away from simulator and re-bootstrap. */
     var booted = false;
     B.on('bridge.ready', function () {
-      if (forceSim) return;
+      if (forceSim || B.isManualDemo()) return;
       booted = true;
       if (G.sim) {
         if (typeof G.sim.stop === 'function') G.sim.stop();
         else G.sim.setDiag(false);
       }
       S.s.simulator = false;
-      S.s.sheet = null;
-      S.s.stack = [{ screen: 'home' }];
-      S.s.scan = { found: [], scanning: false, error: null, adding: {} };
-      S.s.diag = { deviceId: null, frames: [], paused: false, dump: null, busy: false };
-      S.s.partial = {};
-      S.s.groupState = {};
+      resetRuntimeState();
       go();
     });
     setTimeout(function () {
@@ -191,7 +227,7 @@
     }, forceSim ? 0 : 120);
   }
 
-  G.app = { setGlow: setGlow, setTheme: setTheme };
+  G.app = { setGlow: setGlow, setTheme: setTheme, enterDemo: enterDemo, exitDemo: exitDemo };
 
   /* Called by the Android host: back button (returns false when the app should close), theme,
      language and system bar insets. */

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -476,5 +477,263 @@ func TestEndToEndAllFourDriversWizardGroupsAndPersistence(t *testing.T) {
 	}
 	if !foundZg || !foundSl {
 		t.Fatalf("saved per-garland colorOrder/ledCount did not persist across restart: %+v", boot.Devices)
+	}
+}
+
+func TestDiagInteractiveInterceptBLEAndWiFi(t *testing.T) {
+	ble := transport.NewVirtualBLEAdapter()
+	netAd := transport.NewDefaultNetAdapter()
+
+	// Unknown ELK-BLEDOM peripheral with 0x1800, 0x180A, READ, WRITE, NOTIFY and INDICATE.
+	unkMAC := "02:00:00:00:01:08"
+	unkDev := &transport.VirtualBLEDevice{
+		ScanEvent: transport.BLEScanEvent{
+			MAC:        unkMAC,
+			Name:       "ELK-BLEDOM0C",
+			RSSI:       -61,
+			ScanRecord: []byte{0x02, 0x01, 0x06, 0x03, 0x03, 0xF0, 0xFF, 0x0D, 0x09, 'E', 'L', 'K', '-', 'B', 'L', 'E', 'D', 'O', 'M', '0', 'C'},
+		},
+		MTU: 185,
+		Services: []model.GattService{
+			{UUID: "00001800-0000-1000-8000-00805f9b34fb", Chars: []model.GattChar{{UUID: "2a00", Props: []string{"R"}}}},
+			{UUID: "0000180a-0000-1000-8000-00805f9b34fb", Chars: []model.GattChar{
+				{UUID: "2a29", Props: []string{"R"}},
+				{UUID: "2a24", Props: []string{"R"}},
+				{UUID: "2a26", Props: []string{"R"}},
+			}},
+			{UUID: "0000fff0-0000-1000-8000-00805f9b34fb", Chars: []model.GattChar{
+				{UUID: "fff3", Props: []string{"W", "WNR"}},
+				{UUID: "fff4", Props: []string{"R", "N"}, Desc: []string{"2902"}},
+				{UUID: "fff5", Props: []string{"I"}, Desc: []string{"2902"}},
+			}},
+		},
+		CharValues: map[string][]byte{
+			"2a00": []byte("ELK-BLEDOM0C"),
+			"2a29": []byte("ELK-Tech"),
+			"2a24": []byte("BLEDOM-RGB"),
+			"2a26": []byte("1.4.2"),
+			"fff4": {0x7E, 0x00, 0x04, 0x80, 0x00, 0x01, 0x00, 0x00, 0xEF},
+		},
+		OnWrite: func(_ *transport.VirtualBLEDevice, _, _ string, data []byte, emit func(string, []byte)) {
+			if len(data) > 0 && data[0] == 0x7E {
+				emit("fff4", []byte{0x7E, 0x00, 0x04, 0x80, 0x00, 0x01, 0x00, 0x00, 0xEF})
+			}
+		},
+	}
+	ble.AddDevice(unkDev)
+
+	// Saved Starlight device to verify diag session on an already-connected saved device preserves its link & notify callback.
+	slMAC := "02:00:57:00:00:11"
+	slDev := &transport.VirtualBLEDevice{
+		ScanEvent: transport.BLEScanEvent{
+			MAC:        slMAC,
+			Name:       "Star Saved",
+			RSSI:       -60,
+			ScanRecord: []byte{0x02, 0x01, 0x06, 0x06, 0xFF, 0x15, 0x35, 0x01, 0x02, 0x03},
+		},
+		MTU: 64,
+		Services: []model.GattService{{
+			UUID: slproto.ServiceUUID,
+			Chars: []model.GattChar{
+				{UUID: slproto.WriteCharUUID, Props: []string{"W", "WNR"}},
+				{UUID: slproto.NotifyCharUUID, Props: []string{"N"}, Desc: []string{"2902"}},
+			},
+		}},
+	}
+	ble.AddDevice(slDev)
+
+	eng, err := core.New(core.Options{
+		DataDir:          t.TempDir(),
+		BLE:              ble,
+		Net:              netAd,
+		MinWriteInterval: 50 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("core.New: %v", err)
+	}
+	defer eng.Close()
+
+	var (
+		evMu       sync.Mutex
+		diagFrames []map[string]any
+		discovered []map[string]any
+	)
+	disp := bridge.New(eng, func(raw string) {
+		var ev struct {
+			Event   string         `json:"event"`
+			Payload map[string]any `json:"payload"`
+		}
+		if json.Unmarshal([]byte(raw), &ev) == nil {
+			evMu.Lock()
+			if ev.Event == "diag.frame" {
+				diagFrames = append(diagFrames, ev.Payload)
+			} else if ev.Event == "scan.discovered" {
+				discovered = append(discovered, ev.Payload)
+			}
+			evMu.Unlock()
+		}
+	})
+
+	// 1. Scan with includeUnknown=true discovers ELK-BLEDOM0C with serviceUuids & hint.
+	mustRPC(t, disp, "discovery.startScan", map[string]any{"includeUnknown": true})
+	mustRPC(t, disp, "discovery.stopScan", nil)
+	evMu.Lock()
+	var sawUnk bool
+	for _, d := range discovered {
+		if d["address"] == unkMAC && d["compatible"] == false && strings.Contains(d["hint"].(string), "ELK-BLEDOM") {
+			sawUnk = true
+		}
+	}
+	evMu.Unlock()
+	if !sawUnk {
+		t.Fatalf("expected unknown ELK-BLEDOM0C in scan.discovered with hint, got %+v", discovered)
+	}
+
+	// 2. Open raw diagnostic session WITHOUT device.add.
+	sess := mustRPC(t, disp, "diag.openSession", map[string]any{"deviceId": unkMAC})
+	if sess["connected"] != true {
+		t.Fatalf("expected connected=true, got %+v", sess["connected"])
+	}
+	devInfo := sess["deviceInfo"].(map[string]any)
+	if devInfo["manufacturer"] != "ELK-Tech" || devInfo["modelNumber"] != "BLEDOM-RGB" || devInfo["firmwareRev"] != "1.4.2" {
+		t.Fatalf("unexpected auto-read deviceInfo: %+v", devInfo)
+	}
+	subs := sess["subscribed"].([]any)
+	if len(subs) != 2 {
+		t.Fatalf("expected 2 subscribed NOTIFY/INDICATE chars (fff4, fff5), got %+v", subs)
+	}
+	cls := sess["classification"].(map[string]any)
+	if !strings.Contains(cls["guessedFamily"].(string), "ELK-BLEDOM") {
+		t.Fatalf("unexpected classification: %+v", cls)
+	}
+
+	// 3. Manual readChar on fff4.
+	rd := mustRPC(t, disp, "diag.readChar", map[string]any{"deviceId": unkMAC, "serviceUuid": "fff0", "charUuid": "fff4"})
+	if rd["hex"] != "7E 00 04 80 00 01 00 00 EF" {
+		t.Fatalf("unexpected readChar hex: %+v", rd)
+	}
+
+	// 4. Built-in probeWrite + custom HEX probeWrite with >=50ms pacing.
+	t0 := time.Now()
+	mustRPC(t, disp, "diag.probeWrite", map[string]any{"deviceId": unkMAC, "probeId": "elk_bledom", "action": "red"})
+	mustRPC(t, disp, "diag.probeWrite", map[string]any{"deviceId": unkMAC, "charUuid": "fff3", "hex": "7E 00 04 F0 00 01 FF 00 EF"})
+	if elapsed := time.Since(t0); elapsed < 45*time.Millisecond {
+		t.Fatalf("expected >= 50ms pacing between diagnostic probe writes, got %v", elapsed)
+	}
+	if len(unkDev.Writes()) != 2 {
+		t.Fatalf("expected 2 BLE writes to unknown peripheral, got %d", len(unkDev.Writes()))
+	}
+
+	// 5. Mark user reaction and verify it binds to TX frame + recent RX frames.
+	rxRes := mustRPC(t, disp, "diag.markReaction", map[string]any{
+		"deviceId": unkMAC,
+		"reaction": "changed_color",
+		"note":     "Загорелась красным",
+	})
+	rec := rxRes["reaction"].(map[string]any)
+	if rec["txHex"] != "7E 00 04 F0 00 01 FF 00 EF" || len(rec["recentRx"].([]any)) == 0 {
+		t.Fatalf("unexpected recorded reaction: %+v", rec)
+	}
+
+	// 6. Export full BLE passport JSON.
+	dump := mustRPC(t, disp, "diag.captureDump", map[string]any{"deviceId": unkMAC})
+	if dump["schema"] != "garland.gattDump/1" {
+		t.Fatalf("unexpected schema: %v", dump["schema"])
+	}
+	if dump["deviceInfo"] == nil || dump["classification"] == nil || len(dump["reactions"].([]any)) != 1 {
+		t.Fatalf("incomplete BLE passport dump: %+v", dump)
+	}
+
+	// 7. Close diagnostic session and verify raw GATT connection is disconnected.
+	mustRPC(t, disp, "diag.closeSession", map[string]any{"deviceId": unkMAC})
+	if unkDev.IsConnected() {
+		t.Fatal("expected unknown BLE peripheral to be disconnected on diag.closeSession")
+	}
+
+	// 8. Verify opening/closing diag session on an already-connected saved device keeps it connected
+	// and preserves its driver's live notify callback.
+	mustRPC(t, disp, "device.add", map[string]any{"address": slMAC})
+	if !slDev.IsConnected() {
+		t.Fatal("expected saved starlight device to be connected")
+	}
+	mustRPC(t, disp, "diag.openSession", map[string]any{"deviceId": slMAC})
+	mustRPC(t, disp, "diag.closeSession", map[string]any{"deviceId": slMAC})
+	if !slDev.IsConnected() {
+		t.Fatal("diag.closeSession must NOT disconnect an already-connected saved device")
+	}
+	// Emit Starlight brightness notify (500/1000 = 50%) and confirm driver still handles it.
+	slDev.EmitNotify(slproto.NotifyCharUUID, []byte{0xBC, 0x05, 0x06, 0x01, 0xF4, 0x00, 0x00, 0x00, 0x00, 0x55})
+	boot := eng.Bootstrap()
+	if len(boot.Devices) != 1 || boot.Devices[0].State.Brightness != 50 {
+		t.Fatalf("saved device driver notify callback lost after diag session: %+v", boot.Devices)
+	}
+
+	// 9. Local Wi-Fi probe security checks: loopback & public IPs strictly forbidden.
+	for _, forbidden := range []string{"127.0.0.1", "::1", "localhost", "8.8.8.8", "1.1.1.1", "example.com", "0.0.0.0", "224.0.0.1"} {
+		ok, _, berr := callRPC(t, disp, "diag.probeHttp", map[string]any{"host": forbidden})
+		if ok || berr == nil || berr.Code != model.ErrInvalidParams {
+			t.Errorf("diag.probeHttp(%q) expected INVALID_PARAMS, got ok=%v err=%+v", forbidden, ok, berr)
+		}
+	}
+	// .local resolving to loopback or public IP must also be rejected.
+	if _, _, verr := core.ValidateLocalProbeHost(context.Background(), "evil.local", func(context.Context, string) ([]net.IP, error) {
+		return []net.IP{net.ParseIP("127.0.0.1")}, nil
+	}); verr == nil {
+		t.Error("ValidateLocalProbeHost must reject .local resolving to 127.0.0.1")
+	}
+	if _, _, verr := core.ValidateLocalProbeHost(context.Background(), "ext.local", func(context.Context, string) ([]net.IP, error) {
+		return []net.IP{net.ParseIP("8.8.8.8")}, nil
+	}); verr == nil {
+		t.Error("ValidateLocalProbeHost must reject .local resolving to public IP")
+	}
+	for _, allowed := range []string{"192.168.1.95", "10.0.0.5", "172.16.4.2", "169.254.1.10", "4.3.2.1"} {
+		if !core.IsAllowedLocalProbeIP(net.ParseIP(allowed)) {
+			t.Errorf("expected IsAllowedLocalProbeIP(%q) == true", allowed)
+		}
+	}
+
+	// 10. End-to-end local Wi-Fi probe with redirect-to-public blocked.
+	wifiMux := http.NewServeMux()
+	wifiMux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Server", "HF-LPB100")
+		_, _ = w.Write([]byte("<html><title>MagicHome LED</title></html>"))
+	})
+	wifiMux.HandleFunc("/json/info", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://8.8.8.8/secret", http.StatusFound)
+	})
+	wifiMux.HandleFunc("/cm", func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	})
+	wifiSrv := httptest.NewServer(wifiMux)
+	defer wifiSrv.Close()
+	srvAddr := strings.TrimPrefix(wifiSrv.URL, "http://")
+
+	eng.SetProbeTestHooks(func(ctx context.Context, network, addr string) (net.Conn, error) {
+		_, port, _ := net.SplitHostPort(addr)
+		if port == "80" || port == "5577" {
+			var d net.Dialer
+			return d.DialContext(ctx, network, srvAddr)
+		}
+		return nil, net.ErrClosed
+	}, nil)
+
+	httpRes := mustRPC(t, disp, "diag.probeHttp", map[string]any{"host": "192.168.1.95"})
+	if httpRes["resolvedIp"] != "192.168.1.95" {
+		t.Fatalf("unexpected resolvedIp: %+v", httpRes)
+	}
+	clsWifi := httpRes["classification"].(map[string]any)
+	if !strings.Contains(clsWifi["guessedFamily"].(string), "MagicHome") {
+		t.Fatalf("expected MagicHome Wi-Fi classification (port 5577 open), got %+v", clsWifi)
+	}
+	// Verify redirect to 8.8.8.8 on /json/info was blocked with error.
+	probes := httpRes["httpProbes"].([]any)
+	if probes[1].(map[string]any)["error"] == nil || probes[1].(map[string]any)["error"] == "" {
+		t.Fatalf("expected redirect to public IP 8.8.8.8 to be blocked, got %+v", probes[1])
+	}
+
+	mustRPC(t, disp, "diag.markReaction", map[string]any{"deviceId": "wifi:192.168.1.95", "reaction": "turned_on"})
+	wifiDump := mustRPC(t, disp, "diag.captureDump", map[string]any{"deviceId": "wifi:192.168.1.95"})
+	if wifiDump["schema"] != "garland.wifiProbeDump/1" || len(wifiDump["reactions"].([]any)) != 1 {
+		t.Fatalf("unexpected Wi-Fi probe dump: %+v", wifiDump)
 	}
 }

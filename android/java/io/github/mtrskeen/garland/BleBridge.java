@@ -226,11 +226,18 @@ public final class BleBridge {
     public void disconnect(String mac) {
         if (mac == null) return;
         GattConn conn = connections.remove(mac.toUpperCase(Locale.US));
-        if (conn != null && conn.gatt != null) {
-            try {
-                conn.gatt.disconnect();
-                conn.gatt.close();
-            } catch (Exception ignored) {
+        if (conn != null) {
+            conn.connected = false;
+            conn.releaseLatches();
+            if (conn.gatt != null) {
+                try {
+                    conn.gatt.disconnect();
+                } catch (Exception ignored) {
+                }
+                try {
+                    conn.gatt.close();
+                } catch (Exception ignored) {
+                }
             }
         }
     }
@@ -275,6 +282,9 @@ public final class BleBridge {
             if (!awaitLatch(conn.writeLatch, 4000)) {
                 return "ERROR:GATT_TIMEOUT:onCharacteristicWrite timeout";
             }
+            if (!conn.connected) {
+                return "ERROR:DEVICE_DISCONNECTED:Disconnected during write";
+            }
             if (conn.writeStatus != BluetoothGatt.GATT_SUCCESS) {
                 return "ERROR:GATT_WRITE_FAILED:GATT write status " + conn.writeStatus;
             }
@@ -293,6 +303,15 @@ public final class BleBridge {
         if (ch == null) {
             return "ERROR:GATT_DISCOVERY_FAILED:Notify characteristic not found " + chrUuid;
         }
+        int props = ch.getProperties();
+        boolean hasNotify = (props & BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0;
+        boolean hasIndicate = (props & BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0;
+        if (!hasNotify && !hasIndicate) {
+            return "ERROR:UNSUPPORTED_CAPABILITY:Characteristic has neither NOTIFY nor INDICATE " + chrUuid;
+        }
+        byte[] cccdVal = hasNotify
+            ? BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+            : BluetoothGattDescriptor.ENABLE_INDICATION_VALUE;
         conn.opLock.lock();
         try {
             conn.gatt.setCharacteristicNotification(ch, true);
@@ -302,16 +321,60 @@ public final class BleBridge {
                 conn.descStatus = -1;
                 boolean ok;
                 if (Build.VERSION.SDK_INT >= 33) {
-                    ok = conn.gatt.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) == BluetoothGatt.GATT_SUCCESS;
+                    ok = conn.gatt.writeDescriptor(cccd, cccdVal) == BluetoothGatt.GATT_SUCCESS;
                 } else {
-                    cccd.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+                    cccd.setValue(cccdVal);
                     ok = conn.gatt.writeDescriptor(cccd);
                 }
-                if (ok) {
-                    awaitLatch(conn.descLatch, 3000);
+                if (!ok) {
+                    return "ERROR:GATT_WRITE_FAILED:writeDescriptor rejected";
+                }
+                if (!awaitLatch(conn.descLatch, 3000)) {
+                    return "ERROR:GATT_TIMEOUT:onDescriptorWrite timeout";
+                }
+                if (!conn.connected) {
+                    return "ERROR:DEVICE_DISCONNECTED:Disconnected during descriptor write";
+                }
+                if (conn.descStatus != BluetoothGatt.GATT_SUCCESS) {
+                    return "ERROR:GATT_WRITE_FAILED:GATT descriptor status " + conn.descStatus;
                 }
             }
             return "";
+        } finally {
+            conn.opLock.unlock();
+        }
+    }
+
+    public String read(String mac, String svcUuid, String chrUuid) {
+        GattConn conn = connections.get(mac.toUpperCase(Locale.US));
+        if (conn == null || conn.gatt == null || !conn.connected) {
+            return "ERROR:DEVICE_DISCONNECTED:Not connected";
+        }
+        BluetoothGattCharacteristic ch = findChar(conn.gatt, svcUuid, chrUuid);
+        if (ch == null) {
+            return "ERROR:GATT_DISCOVERY_FAILED:Characteristic not found " + chrUuid;
+        }
+        if ((ch.getProperties() & BluetoothGattCharacteristic.PROPERTY_READ) == 0) {
+            return "ERROR:UNSUPPORTED_CAPABILITY:Characteristic is not readable " + chrUuid;
+        }
+        conn.opLock.lock();
+        try {
+            conn.readLatch = new CountDownLatch(1);
+            conn.readStatus = -1;
+            conn.readValue = null;
+            if (!conn.gatt.readCharacteristic(ch)) {
+                return "ERROR:GATT_DISCOVERY_FAILED:readCharacteristic rejected";
+            }
+            if (!awaitLatch(conn.readLatch, 1500)) {
+                return "ERROR:GATT_TIMEOUT:onCharacteristicRead timeout";
+            }
+            if (!conn.connected) {
+                return "ERROR:DEVICE_DISCONNECTED:Disconnected during read";
+            }
+            if (conn.readStatus != BluetoothGatt.GATT_SUCCESS) {
+                return "ERROR:GATT_DISCOVERY_FAILED:GATT read status " + conn.readStatus;
+            }
+            return "OK:" + toHex(conn.readValue);
         } finally {
             conn.opLock.unlock();
         }
@@ -326,7 +389,10 @@ public final class BleBridge {
     }
 
     private BluetoothGattCharacteristic findChar(BluetoothGatt gatt, String svcUuid, String chrUuid) {
-        if (svcUuid != null && !svcUuid.isEmpty()) {
+        if (chrUuid == null || chrUuid.isEmpty()) return null;
+        String wantSvc = svcUuid != null ? svcUuid.toLowerCase(Locale.US) : "";
+        String wantChr = chrUuid.toLowerCase(Locale.US);
+        if (!wantSvc.isEmpty()) {
             try {
                 BluetoothGattService svc = gatt.getService(UUID.fromString(svcUuid));
                 if (svc != null) {
@@ -335,17 +401,37 @@ public final class BleBridge {
                 }
             } catch (IllegalArgumentException ignored) {
             }
+            for (BluetoothGattService svc : gatt.getServices()) {
+                String gotSvc = svc.getUuid().toString().toLowerCase(Locale.US);
+                if (!gotSvc.equals(wantSvc) && !shortUuid(svc.getUuid()).equals(wantSvc) && !gotSvc.contains(wantSvc)) {
+                    continue;
+                }
+                for (BluetoothGattCharacteristic ch : svc.getCharacteristics()) {
+                    String gotChr = ch.getUuid().toString().toLowerCase(Locale.US);
+                    if (gotChr.equals(wantChr) || shortUuid(ch.getUuid()).equals(wantChr) || gotChr.contains(wantChr)) {
+                        return ch;
+                    }
+                }
+            }
         }
-        String wantChr = chrUuid.toLowerCase(Locale.US);
         for (BluetoothGattService svc : gatt.getServices()) {
             for (BluetoothGattCharacteristic ch : svc.getCharacteristics()) {
                 String got = ch.getUuid().toString().toLowerCase(Locale.US);
-                if (got.equals(wantChr) || got.contains(wantChr)) {
+                if (got.equals(wantChr) || shortUuid(ch.getUuid()).equals(wantChr) || got.contains(wantChr)) {
                     return ch;
                 }
             }
         }
         return null;
+    }
+
+    private static String toHex(byte[] data) {
+        if (data == null || data.length == 0) return "";
+        StringBuilder sb = new StringBuilder(data.length * 2);
+        for (byte b : data) {
+            sb.append(String.format(Locale.US, "%02X", b & 0xFF));
+        }
+        return sb.toString();
     }
 
     private String serializeGattTree(GattConn conn) {
@@ -426,9 +512,21 @@ public final class BleBridge {
         volatile int writeStatus = -1;
         volatile CountDownLatch descLatch;
         volatile int descStatus = -1;
+        volatile CountDownLatch readLatch;
+        volatile int readStatus = -1;
+        volatile byte[] readValue;
 
         GattConn(String mac) {
             this.mac = mac;
+        }
+
+        void releaseLatches() {
+            connectLatch.countDown();
+            if (mtuLatch != null) mtuLatch.countDown();
+            if (discoverLatch != null) discoverLatch.countDown();
+            if (writeLatch != null) writeLatch.countDown();
+            if (descLatch != null) descLatch.countDown();
+            if (readLatch != null) readLatch.countDown();
         }
 
         final BluetoothGattCallback callback = new BluetoothGattCallback() {
@@ -441,12 +539,9 @@ public final class BleBridge {
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     boolean wasConnected = connected;
                     connected = false;
-                    connectLatch.countDown();
-                    if (writeLatch != null) writeLatch.countDown();
-                    if (descLatch != null) descLatch.countDown();
-                    if (discoverLatch != null) discoverLatch.countDown();
+                    releaseLatches();
                     if (wasConnected && core != null) {
-                        connections.remove(mac);
+                        connections.remove(mac, GattConn.this);
                         try { g.close(); } catch (Exception ignored) {}
                         core.nativeOnBleDisconnected(mac);
                     }
@@ -477,6 +572,24 @@ public final class BleBridge {
             public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor d, int status) {
                 descStatus = status;
                 if (descLatch != null) descLatch.countDown();
+            }
+
+            @Override
+            public void onCharacteristicRead(BluetoothGatt g, BluetoothGattCharacteristic c, byte[] value, int status) {
+                readStatus = status;
+                readValue = value != null ? value.clone() : new byte[0];
+                if (readLatch != null) readLatch.countDown();
+            }
+
+            @SuppressWarnings("deprecation")
+            @Override
+            public void onCharacteristicRead(BluetoothGatt g, BluetoothGattCharacteristic c, int status) {
+                if (Build.VERSION.SDK_INT < 33) {
+                    readStatus = status;
+                    byte[] val = c.getValue();
+                    readValue = val != null ? val.clone() : new byte[0];
+                    if (readLatch != null) readLatch.countDown();
+                }
             }
 
             @Override

@@ -25,7 +25,8 @@ var SupportedMethods = []string{
 	"device.setHardwareMic", "device.setConfig", "device.probeRawChannel",
 	"group.save", "group.delete", "group.apply",
 	"favorite.save", "favorite.delete", "favorite.apply",
-	"diag.captureDump",
+	"diag.captureDump", "diag.openSession", "diag.closeSession",
+	"diag.readChar", "diag.probeWrite", "diag.markReaction", "diag.probeHttp",
 }
 
 // SupportedEvents lists every push event emitted by Dispatcher.
@@ -466,6 +467,68 @@ func (d *Dispatcher) dispatch(ctx context.Context, method string, raw json.RawMe
 			return nil, err
 		}
 		return d.engine.CaptureDump(ctx, p.DeviceID, p.Share)
+
+	case "diag.openSession":
+		var p struct {
+			DeviceID string `json:"deviceId"`
+			Address  string `json:"address"`
+		}
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		addr := p.DeviceID
+		if addr == "" {
+			addr = p.Address
+		}
+		return d.engine.OpenDiagSession(ctx, addr)
+
+	case "diag.closeSession":
+		var p struct {
+			DeviceID string `json:"deviceId"`
+			Address  string `json:"address"`
+		}
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		addr := p.DeviceID
+		if addr == "" {
+			addr = p.Address
+		}
+		return map[string]any{}, d.engine.CloseDiagSession(addr)
+
+	case "diag.readChar":
+		var p struct {
+			DeviceID    string `json:"deviceId"`
+			ServiceUUID string `json:"serviceUuid"`
+			CharUUID    string `json:"charUuid"`
+		}
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return d.engine.ReadDiagChar(ctx, p.DeviceID, p.ServiceUUID, p.CharUUID)
+
+	case "diag.probeWrite":
+		var p core.ProbeWriteRequest
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return d.engine.ProbeDiagWrite(ctx, p)
+
+	case "diag.markReaction":
+		var p core.MarkReactionRequest
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return d.engine.MarkDiagReaction(p)
+
+	case "diag.probeHttp":
+		var p struct {
+			Host string `json:"host"`
+		}
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return d.engine.ProbeDiagHTTP(ctx, p.Host)
 
 	default:
 		return nil, model.NewError(model.ErrInvalidParams, "unknown method "+method)

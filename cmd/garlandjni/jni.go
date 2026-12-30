@@ -12,6 +12,7 @@ import "C"
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -170,6 +171,28 @@ func (a *androidBLE) Subscribe(_ context.Context, mac, serviceUUID, charUUID str
 	return parseJavaError(res, model.ErrGATTDiscoveryFailed)
 }
 
+func (a *androidBLE) Read(_ context.Context, mac, serviceUUID, charUUID string) ([]byte, error) {
+	cmac := C.CString(mac)
+	csvc := C.CString(serviceUUID)
+	cchr := C.CString(charUUID)
+	defer C.free(unsafe.Pointer(cmac))
+	defer C.free(unsafe.Pointer(csvc))
+	defer C.free(unsafe.Pointer(cchr))
+	res := takeCString(C.garland_java_ble_read(cmac, csvc, cchr))
+	if err := parseJavaError(res, model.ErrGATTDiscoveryFailed); err != nil {
+		return nil, err
+	}
+	hexStr := strings.TrimPrefix(res, "OK:")
+	if hexStr == "" {
+		return []byte{}, nil
+	}
+	b, err := hex.DecodeString(hexStr)
+	if err != nil {
+		return nil, model.NewError(model.ErrGATTDiscoveryFailed, "invalid read hex: "+err.Error())
+	}
+	return b, nil
+}
+
 func (a *androidBLE) InspectGatt(_ context.Context, mac string) (*model.GattTree, error) {
 	cmac := C.CString(mac)
 	defer C.free(unsafe.Pointer(cmac))
@@ -198,11 +221,14 @@ func (a *androidBLE) deliverNotify(mac, charUUID string, data []byte) {
 	a.mu.Lock()
 	fn := a.notSubs[key]
 	if fn == nil {
-		// Match short 4-hex suffix fallback
 		macPrefix := strings.ToUpper(mac) + "|"
 		lowChr := strings.ToLower(charUUID)
 		for k, cb := range a.notSubs {
-			if strings.HasPrefix(k, macPrefix) && strings.Contains(k, lowChr) {
+			if !strings.HasPrefix(k, macPrefix) {
+				continue
+			}
+			subChr := strings.TrimPrefix(k, macPrefix)
+			if subChr == lowChr || strings.Contains(subChr, lowChr) || strings.Contains(lowChr, subChr) {
 				fn = cb
 				break
 			}
@@ -406,7 +432,7 @@ func Java_io_github_mtrskeen_garland_NativeCore_nativeHandleRequest(env *C.JNIEn
 	}
 	go func() {
 		timeout := 15 * time.Second
-		if strings.Contains(reqStr, `"wled.connectAp"`) {
+		if strings.Contains(reqStr, `"wled.connectAp"`) || strings.Contains(reqStr, `"diag.openSession"`) || strings.Contains(reqStr, `"diag.probeHttp"`) {
 			timeout = 25 * time.Second
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)

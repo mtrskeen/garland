@@ -39,6 +39,7 @@ type BLEAdapter interface {
 	Connect(ctx context.Context, mac string, requestMTU int) (*GattSession, error)
 	Disconnect(mac string) error
 	Write(ctx context.Context, mac, serviceUUID, charUUID string, data []byte, withResponse bool) error
+	Read(ctx context.Context, mac, serviceUUID, charUUID string) ([]byte, error)
 	Subscribe(ctx context.Context, mac, serviceUUID, charUUID string, cb func(charUUID string, data []byte)) error
 	InspectGatt(ctx context.Context, mac string) (*model.GattTree, error)
 }
@@ -93,6 +94,21 @@ func FormatHex(data []byte) string {
 
 // ParseADFields extracts local name, AD 0x16 service data and AD 0xFF manufacturer data.
 func ParseADFields(scanRecord []byte) (name string, serviceData []byte, mfrData []byte) {
+	name, serviceData, mfrData, _ = ParseADFull(scanRecord)
+	return name, serviceData, mfrData
+}
+
+// ParseADFull extracts local name, service data (0x16), manufacturer data (0xFF),
+// and advertised 16-bit / 128-bit service UUIDs (0x02/0x03/0x06/0x07).
+func ParseADFull(scanRecord []byte) (name string, serviceData []byte, mfrData []byte, serviceUUIDs []string) {
+	seenUUID := map[string]bool{}
+	addUUID := func(u string) {
+		u = strings.ToLower(u)
+		if u != "" && !seenUUID[u] {
+			seenUUID[u] = true
+			serviceUUIDs = append(serviceUUIDs, u)
+		}
+	}
 	for i := 0; i < len(scanRecord); {
 		l := int(scanRecord[i])
 		if l == 0 || i+1+l > len(scanRecord) {
@@ -105,20 +121,48 @@ func ParseADFields(scanRecord []byte) (name string, serviceData []byte, mfrData 
 			if name == "" {
 				name = string(val)
 			}
+		case 0x02, 0x03:
+			for j := 0; j+1 < len(val); j += 2 {
+				u16 := binary.LittleEndian.Uint16(val[j : j+2])
+				addUUID(fmt.Sprintf("%04x", u16))
+			}
+		case 0x06, 0x07:
+			for j := 0; j+15 < len(val); j += 16 {
+				addUUID(formatUUID128LE(val[j : j+16]))
+			}
 		case 0x16:
 			serviceData = append([]byte(nil), val...)
+			if len(val) >= 2 {
+				u16 := binary.LittleEndian.Uint16(val[0:2])
+				addUUID(fmt.Sprintf("%04x", u16))
+			}
 		case 0xFF:
 			mfrData = append([]byte(nil), val...)
 		}
 		i += l + 1
 	}
-	return name, serviceData, mfrData
+	return name, serviceData, mfrData, serviceUUIDs
+}
+
+func formatUUID128LE(b []byte) string {
+	// BLE AD 128-bit UUID is transmitted little-endian.
+	r := make([]byte, 16)
+	for i := 0; i < 16; i++ {
+		r[i] = b[15-i]
+	}
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
+		binary.BigEndian.Uint32(r[0:4]),
+		binary.BigEndian.Uint16(r[4:6]),
+		binary.BigEndian.Uint16(r[6:8]),
+		binary.BigEndian.Uint16(r[8:10]),
+		r[10:16],
+	)
 }
 
 // ClassifyBLEScan identifies Zengge, BanlanX, Star Lighting or unknown devices
 // from raw BLE advertisement fields and builds diagnostic metadata.
 func ClassifyBLEScan(ev BLEScanEvent) model.DiscoveredDevice {
-	adName, svcData, mfrData := ParseADFields(ev.ScanRecord)
+	adName, svcData, mfrData, svcUUIDs := ParseADFull(ev.ScanRecord)
 	name := strings.TrimSpace(ev.Name)
 	if name == "" {
 		name = strings.TrimSpace(adName)
@@ -143,6 +187,7 @@ func ClassifyBLEScan(ev BLEScanEvent) model.DiscoveredDevice {
 		Name:             name,
 		RSSI:             ev.RSSI,
 		CompanyID:        companyIDStr,
+		ServiceUUIDs:     svcUUIDs,
 		ServiceData:      svcDataStr,
 		ManufacturerData: FormatHex(mfrData),
 		ScanRecordHex:    FormatHex(ev.ScanRecord),
@@ -152,12 +197,14 @@ func ClassifyBLEScan(ev BLEScanEvent) model.DiscoveredDevice {
 	}
 
 	out := model.DiscoveredDevice{
-		Address:   strings.ToUpper(ev.MAC),
-		Name:      name,
-		Family:    model.FamilyUnknown,
-		Transport: model.TransportBLE,
-		RSSI:      ev.RSSI,
-		AdvDiag:   diag,
+		Address:      strings.ToUpper(ev.MAC),
+		Name:         name,
+		Family:       model.FamilyUnknown,
+		Transport:    model.TransportBLE,
+		RSSI:         ev.RSSI,
+		CompanyID:    companyIDStr,
+		ServiceUUIDs: svcUUIDs,
+		AdvDiag:      diag,
 	}
 
 	// 1. Zengge modern ZGHB / LEDnetWF / IOTBT
@@ -221,7 +268,17 @@ func ClassifyBLEScan(ev BLEScanEvent) model.DiscoveredDevice {
 		}
 	}
 
-	diag.Classifier = fmt.Sprintf("Совпадений не найдено: Company ID %s, имя %q", companyIDStr, name)
+	cls := ClassifyUnknownDevice(diag, nil, nil)
+	if cls.GuessedFamily != "" && cls.GuessedFamily != "Неизвестный контроллер" {
+		out.Hint = cls.GuessedFamily
+		if len(cls.Reasons) > 0 {
+			diag.Classifier = cls.GuessedFamily + ": " + strings.Join(cls.Reasons, "; ")
+		} else {
+			diag.Classifier = cls.GuessedFamily
+		}
+	} else {
+		diag.Classifier = fmt.Sprintf("Совпадений не найдено: Company ID %s, имя %q", companyIDStr, name)
+	}
 	return out
 }
 

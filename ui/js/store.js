@@ -15,8 +15,8 @@
     stack: [{ screen: 'home' }],
     dir: 'fwd',
     ui: { tab: 'color', colorMode: 'rgb', sceneCat: 'all', othersOpen: false },
-    scan: { found: [], scanning: false, error: null, adding: {} },
-    diag: { deviceId: null, frames: [], paused: false, dump: null, busy: false },
+    scan: { found: [], scanning: false, error: null, adding: {}, query: '', hideWeak: false, hideUnnamed: false },
+    diag: { deviceId: null, mode: 'ble', session: null, http: null, frames: [], paused: false, dump: null, busy: false, error: null, selSvc: '', selChr: '', hex: '', probeBusy: false, reactOpen: false, reactKind: 'turned_on', reactNote: '' },
     sheet: null,
     customSwatches: [],
     simulator: false
@@ -129,7 +129,7 @@
   B.on('diag.frame', function (f) {
     if (s.diag.paused) return;
     s.diag.frames.unshift(f);
-    if (s.diag.frames.length > 50) s.diag.frames.length = 50;
+    if (s.diag.frames.length > 200) s.diag.frames.length = 200;
     if (current().screen === 'diag') G.screens.diag.appendFrame(f);
   });
 

@@ -245,14 +245,15 @@
 
   function demoSheet() {
     var sc = G.sim.scenario();
-    return head(t('demo.title'), t('demo.sub')) +
+    return head(t('demo.title'), B.hasNative() ? t('demo.subApk') : t('demo.sub')) +
       '<div class="list">' +
       toggleRow(t('demo.bleOff'), t('demo.bleOffHint'), sc.adapter === 'off', 'demoBle') +
       toggleRow(t('demo.perm'), t('demo.permHint'), sc.adapter === 'perm', 'demoPerm') +
       toggleRow(t('demo.lan'), t('demo.lanHint'), sc.lan !== 'on', 'demoLan') +
       toggleRow(t('demo.busy'), t('demo.busyHint'), sc.busyBanlanx, 'demoBusy') +
       toggleRow(t('demo.empty'), t('demo.emptyHint'), sc.empty, 'demoEmpty') +
-      '</div><p class="hint">' + t('demo.probeHint', { a: '192.168.1.81', b: '192.168.1.90' }) + '</p>';
+      '</div><p class="hint">' + t('demo.probeHint', { a: '192.168.1.81', b: '192.168.1.90', unk: '192.168.1.95' }) + '</p>' +
+      (B.hasNative() ? '<div class="mt-4"><button class="btn primary big block" data-act="exitDemo">' + t('demo.exit') + '</button></div>' : '');
   }
 
   function render(s) {
@@ -420,7 +421,8 @@
     demoPerm: function () { demo('adapter', G.sim.scenario().adapter === 'perm' ? 'on' : 'perm'); },
     demoLan: function () { demo('lan', G.sim.scenario().lan === 'on' ? 'off' : 'on'); },
     demoBusy: function () { demo('busyBanlanx', !G.sim.scenario().busyBanlanx); },
-    demoEmpty: function () { demo('empty', !G.sim.scenario().empty); }
+    demoEmpty: function () { demo('empty', !G.sim.scenario().empty); },
+    exitDemo: function () { G.app.exitDemo(); }
   };
 
   UI.onSlider('bootBri', function (id, v, commit) {

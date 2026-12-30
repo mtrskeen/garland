@@ -46,9 +46,15 @@
   }
 
   function otherRow(f) {
-    return '<div class="card found"><div class="found-text"><div class="found-name">' + esc(f.name || t('scan.noName')) + '</div>' +
-      '<div class="found-sub"><span class="mono">' + esc(f.address) + '</span>' + UI.rssiBars(f.rssi) + '</div></div>' +
-      '<button class="btn ghost" data-act="dump" data-arg="' + esc(f.address) + '">' + icon('flask', 's') + t('scan.dump') + '</button></div>';
+    var meta = '<span class="mono">' + esc(f.address) + '</span>' + UI.rssiBars(f.rssi) + '<span class="muted">' + esc(t('unit.dbm', { n: f.rssi })) + '</span>';
+    var badges = '';
+    if (f.companyId && f.companyId !== '—') badges += '<span class="badge mono">' + esc(f.companyId) + '</span>';
+    if (f.serviceUuids && f.serviceUuids.length) badges += '<span class="badge mono">' + esc(f.serviceUuids.slice(0, 2).join(', ').toUpperCase()) + '</span>';
+    if (f.hint) badges += '<span class="badge hint-b">' + esc(f.hint) + '</span>';
+    return '<div class="card found found-unk"><div class="found-text"><div class="found-name">' + esc(f.name || t('scan.noName')) + '</div>' +
+      '<div class="found-sub">' + meta + '</div>' +
+      (badges ? '<div class="found-tags">' + badges + '</div>' : '') + '</div>' +
+      '<button class="btn ghost" data-act="dump" data-arg="' + esc(f.address) + '">' + icon('flask', 's') + t('scan.interceptBtn') + '</button></div>';
   }
 
   function notices(s) {
@@ -83,13 +89,43 @@
 
   function manual(s) {
     var m = s.scan.manual || {};
+    var canWifiProbe = !m.busy && m.error && m.host;
     return '<section class="section"><div class="section-h"><h3>' + t('scan.manualTitle') + '</h3></div>' +
       '<div class="card form-card"><form data-form="probe" class="inline-form">' +
       '<label class="sr" for="wledHost">' + t('scan.manualLabel') + '</label>' +
       '<input id="wledHost" class="input" name="host" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="192.168.1.90" value="' + esc(m.host || '') + '">' +
       '<button class="btn primary" type="submit"' + (m.busy ? ' disabled' : '') + '>' + (m.busy ? t('scan.checking') : t('scan.add')) + '</button></form>' +
       (m.error ? '<p class="form-err">' + esc(m.error) + '</p>' : '<p class="hint">' + t('scan.manualHint') + '</p>') +
+      (canWifiProbe ? '<div class="mt-3"><button class="btn ghost block" data-act="probeWifi" data-arg="' + esc(m.host) + '">' + icon('pulse', 's') + t('scan.probeWifiBtn') + '</button></div>' : '') +
       '</div></section>';
+  }
+
+  function filterOthers(sc, others) {
+    var q = (sc.query || '').trim().toLowerCase();
+    return others.filter(function (f) {
+      if (sc.hideWeak && f.rssi < -80) return false;
+      if (sc.hideUnnamed && !(f.name && f.name.trim())) return false;
+      if (!q) return true;
+      var hay = [f.name || '', f.address || '', f.companyId || '', f.hint || '', (f.serviceUuids || []).join(' ')].join(' ').toLowerCase();
+      return hay.indexOf(q) >= 0;
+    });
+  }
+
+  function interceptSection(s, others) {
+    var sc = s.scan;
+    var filtered = filterOthers(sc, others);
+    var html = '<section class="section"><div class="section-h"><h3>' + t('scan.interceptTitle') + '</h3>' +
+      '<span class="badge">' + esc(String(others.length)) + '</span></div>' +
+      '<div class="card form-card"><p class="hint" style="margin:0 0 10px">' + t('scan.interceptHint') + '</p>' +
+      '<label class="sr" for="scanQuery">' + t('scan.filterPlaceholder') + '</label>' +
+      '<input id="scanQuery" class="input" data-input="scanQuery" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + t('scan.filterPlaceholder') + '" value="' + esc(sc.query || '') + '">' +
+      '<div class="chips wrap mt-2">' +
+      '<button class="chip sm' + (sc.hideWeak ? ' on' : '') + '" data-act="toggleWeak" aria-pressed="' + (!!sc.hideWeak) + '">' + t('scan.filterWeak') + '</button>' +
+      '<button class="chip sm' + (sc.hideUnnamed ? ' on' : '') + '" data-act="toggleUnnamed" aria-pressed="' + (!!sc.hideUnnamed) + '">' + t('scan.filterNamed') + '</button>' +
+      '</div></div>';
+    if (filtered.length) html += '<div class="stack mt-2">' + filtered.map(otherRow).join('') + '</div>';
+    else html += '<div class="card form-card mt-2"><p class="hint" style="margin:0">' + (others.length ? t('scan.filterEmpty') : (sc.scanning ? t('scan.emptyScanning') : t('scan.othersEmpty'))) + '</p></div>';
+    return html + '</section>';
   }
 
   function render(s) {
@@ -108,12 +144,7 @@
     html += '</section>';
     html += accessPoint(s);
     html += manual(s);
-    if (others.length) {
-      html += '<section class="section"><button class="fold" data-act="fold" aria-expanded="' + !!s.ui.othersOpen + '">' +
-        '<span>' + esc(t('scan.others', { n: others.length })) + '</span>' + icon('down', 's') + '</button>' +
-        (s.ui.othersOpen ? '<p class="hint" style="margin:0 0 8px">' + t('scan.othersHint') + '</p><div class="stack">' + others.map(otherRow).join('') + '</div>' : '') +
-        '</section>';
-    }
+    html += interceptSection(s, others);
     return '<section class="screen' + (s.dir === 'back' ? ' back' : '') + '">' + html + '</section>';
   }
 
@@ -142,8 +173,10 @@
     back: function () { S.back(); },
     retry: function () { start(); },
     add: function (addr) { addOne(addr); },
-    fold: function () { S.s.ui.othersOpen = !S.s.ui.othersOpen; S.notify(); },
-    dump: function (addr) { S.go('diag', { id: addr }); }
+    toggleWeak: function () { S.s.scan.hideWeak = !S.s.scan.hideWeak; S.notify(); },
+    toggleUnnamed: function () { S.s.scan.hideUnnamed = !S.s.scan.hideUnnamed; S.notify(); },
+    dump: function (addr) { S.go('diag', { id: addr, mode: 'ble' }); },
+    probeWifi: function (host) { S.go('diag', { id: host, mode: 'wifi' }); }
   };
 
   function submit(form) {

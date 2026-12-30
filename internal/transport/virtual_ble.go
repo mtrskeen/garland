@@ -21,10 +21,13 @@ type VirtualBLEDevice struct {
 	ScanEvent  BLEScanEvent
 	MTU        int
 	Services   []model.GattService
+	CharValues map[string][]byte // keyed by lowercase short or full UUID
 	Busy       bool
 	ConnectErr error
 	WriteErr   error
+	ReadErr    error
 	OnWrite    func(dev *VirtualBLEDevice, svc, chr string, data []byte, emitNotify func(charUUID string, payload []byte))
+	OnRead     func(dev *VirtualBLEDevice, svc, chr string) ([]byte, error)
 
 	mu        sync.Mutex
 	connected bool
@@ -57,12 +60,28 @@ func (d *VirtualBLEDevice) ClearWrites() {
 
 // EmitNotify delivers a simulated GATT notification to subscribed callbacks.
 func (d *VirtualBLEDevice) EmitNotify(charUUID string, data []byte) {
+	low := strings.ToLower(charUUID)
 	d.mu.Lock()
-	cb := d.subs[strings.ToLower(charUUID)]
+	cb := d.subs[low]
+	if cb == nil {
+		for k, fn := range d.subs {
+			if k == low || strings.Contains(k, low) || strings.Contains(low, k) {
+				cb = fn
+				break
+			}
+		}
+	}
 	d.mu.Unlock()
 	if cb != nil {
 		cb(charUUID, append([]byte(nil), data...))
 	}
+}
+
+// IsConnected reports whether this virtual peripheral currently has an active GATT connection.
+func (d *VirtualBLEDevice) IsConnected() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.connected
 }
 
 // VirtualBLEAdapter is a thread-safe in-memory BLEAdapter for contract tests.
@@ -229,6 +248,52 @@ func (a *VirtualBLEAdapter) Write(_ context.Context, mac, serviceUUID, charUUID 
 		cb(dev, serviceUUID, charUUID, cp, dev.EmitNotify)
 	}
 	return nil
+}
+
+func (a *VirtualBLEAdapter) Read(_ context.Context, mac, serviceUUID, charUUID string) ([]byte, error) {
+	a.mu.Lock()
+	dev := a.devices[strings.ToUpper(mac)]
+	a.mu.Unlock()
+	if dev == nil {
+		return nil, model.NewError(model.ErrDeviceNotFound, "BLE device not found")
+	}
+	dev.mu.Lock()
+	if !dev.connected {
+		dev.mu.Unlock()
+		return nil, model.NewError(model.ErrDeviceDisconnected, "BLE device disconnected")
+	}
+	if dev.ReadErr != nil {
+		err := dev.ReadErr
+		dev.mu.Unlock()
+		return nil, err
+	}
+	onRead := dev.OnRead
+	low := strings.ToLower(charUUID)
+	var val []byte
+	var found bool
+	if dev.CharValues != nil {
+		if v, ok := dev.CharValues[low]; ok {
+			val = append([]byte(nil), v...)
+			found = true
+		} else {
+			for k, v := range dev.CharValues {
+				lk := strings.ToLower(k)
+				if lk == low || strings.Contains(lk, low) || strings.Contains(low, lk) {
+					val = append([]byte(nil), v...)
+					found = true
+					break
+				}
+			}
+		}
+	}
+	dev.mu.Unlock()
+	if onRead != nil {
+		return onRead(dev, serviceUUID, charUUID)
+	}
+	if found {
+		return val, nil
+	}
+	return []byte{}, nil
 }
 
 func (a *VirtualBLEAdapter) Subscribe(_ context.Context, mac, _, charUUID string, cb func(charUUID string, data []byte)) error {

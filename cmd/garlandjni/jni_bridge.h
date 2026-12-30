@@ -22,6 +22,7 @@ char* garland_java_ble_connect(const char* mac, int mtu);
 void  garland_java_ble_disconnect(const char* mac);
 char* garland_java_ble_write(const char* mac, const char* svc, const char* chr, const uint8_t* data, int dataLen, int withResp);
 char* garland_java_ble_subscribe(const char* mac, const char* svc, const char* chr);
+char* garland_java_ble_read(const char* mac, const char* svc, const char* chr);
 char* garland_java_ble_inspect_gatt(const char* mac);
 
 char* garland_java_net_state_json(void);

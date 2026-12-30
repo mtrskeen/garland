@@ -69,8 +69,21 @@
     return '<button class="demo-pill" data-act="demo"><span class="dot"></span>' + t('home.demo') + '</button>';
   }
 
+  function demoEntryBtn(full) {
+    if (!G.sim) return '';
+    return full
+      ? '<button class="btn ghost mt-3" data-act="enterDemo">' + icon('flask', 's') + t('home.demoEnter') + '</button>'
+      : '<button class="demo-pill" data-act="enterDemo">' + icon('flask', 's') + t('home.demoEnterShort') + '</button>';
+  }
+
+  function demoBanner(s) {
+    if (!s.simulator) return '';
+    return '<div class="demo-bar"><button class="demo-bar-main" data-act="demo"><span class="dot warn"></span><b>' + t('home.demo') + '</b><span>' + t('home.demoBarHint') + '</span></button>' +
+      (B.hasNative() ? '<button class="btn ghost sm" data-act="exitDemo">' + t('demo.exitShort') + '</button>' : '') + '</div>';
+  }
+
   function empty(s) {
-    return '<section class="screen' + (s.dir === 'back' ? ' back' : '') + '"><div class="empty">' +
+    return '<section class="screen' + (s.dir === 'back' ? ' back' : '') + '">' + demoBanner(s) + '<div class="empty">' +
       '<div class="empty-art"><span></span><span></span><span></span>' + icon('bulb') + '</div>' +
       '<h2>' + t('home.emptyTitle') + '</h2>' +
       '<p>' + t('home.emptyText') + '</p>' +
@@ -79,14 +92,16 @@
       '<div class="perm-row">' + icon('wifi') + '<span><b>' + t('home.permWifiTitle') + '</b>' + t('home.permWifiText') + '</span></div>' +
       '</div>' +
       '<button class="btn primary big" data-act="scan">' + icon('plus') + t('home.find') + '</button>' +
-      (s.simulator ? '<div class="mt-4">' + demoPill() + '</div>' : '') +
+      (s.simulator ? '<div class="mt-3" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">' + demoPill() +
+        (B.hasNative() ? '<button class="btn ghost sm" data-act="exitDemo">' + t('demo.exit') + '</button>' : '') + '</div>'
+        : demoEntryBtn(true)) +
       '</div></section>';
   }
 
   function render(s) {
     if (!s.order.length && !s.groupOrder.length) return empty(s);
     var lit = s.order.filter(function (id) { var d = s.devices[id]; return d.state.power && d.state.connection === 'ready'; }).length;
-    var head = '<header class="home-head"><div><h1>' + t('home.title') + '</h1><p>' +
+    var head = demoBanner(s) + '<header class="home-head"><div><h1>' + t('home.title') + '</h1><p>' +
       (lit ? esc(t('home.litOf', { n: lit, total: s.order.length })) : t('home.allOff')) + '</p></div>' +
       '<div class="home-actions">' +
       '<button class="ibtn filled' + (lit ? ' on' : '') + '" data-act="powerAll" aria-label="' + (lit ? t('home.allOffAction') : t('home.allOnAction')) + '">' + icon('power') + '</button>' +
@@ -104,7 +119,7 @@
 
     var foot = '<div class="center mt-5" style="display:flex;justify-content:center;gap:4px;flex-wrap:wrap">' +
       '<button class="demo-pill" data-act="theme">' + icon('moon', 's') + (document.documentElement.getAttribute('data-theme') === 'light' ? t('home.themeLight') : t('home.themeDark')) + '</button>' +
-      (s.simulator ? demoPill() : '') + '</div>';
+      (s.simulator ? demoPill() : demoEntryBtn(false)) + '</div>';
 
     return '<section class="screen' + (s.dir === 'back' ? ' back' : '') + '">' + head + adapterNotices(s) + devs + favChips(s) + groups + foot + '</section>';
   }
@@ -178,6 +193,8 @@
     },
     newGroup: function () { S.s.sheet = { kind: 'group', id: null }; S.notify(); },
     demo: function () { S.s.sheet = { kind: 'demo' }; S.notify(); },
+    enterDemo: function () { G.app.enterDemo(); },
+    exitDemo: function () { G.app.exitDemo(); },
     theme: function () {
       var light = document.documentElement.getAttribute('data-theme') !== 'light';
       G.app.setTheme(light ? 'light' : 'dark');

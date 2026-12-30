@@ -16,7 +16,8 @@
     'device.setHardwareMic', 'device.setConfig', 'device.probeRawChannel',
     'group.save', 'group.delete', 'group.apply',
     'favorite.save', 'favorite.delete', 'favorite.apply',
-    'diag.captureDump'
+    'diag.captureDump', 'diag.openSession', 'diag.closeSession',
+    'diag.readChar', 'diag.probeWrite', 'diag.markReaction', 'diag.probeHttp'
   ];
 
   var EVENTS = [
@@ -34,9 +35,11 @@
   /* UI-side coalescing window; the native queue additionally honours each device's minWriteIntervalMs. */
   var COALESCE_MS = 50;
   var TIMEOUT_MS = 10000;
-  var METHOD_TIMEOUTS = { 'wled.connectAp': 30000 };
+  var METHOD_TIMEOUTS = { 'wled.connectAp': 30000, 'diag.openSession': 25000, 'diag.probeHttp': 15000 };
 
   var transport = null;
+  var nativeTransport = null;
+  var manualDemo = false;
   var pending = {};
   var seq = 0;
   var listeners = {};
@@ -65,11 +68,23 @@
     }
   }
 
+  function cancelPending() {
+    Object.keys(pending).forEach(function (id) {
+      clearTimeout(pending[id].timer);
+      delete pending[id];
+    });
+    Object.keys(slots).forEach(function (k) {
+      clearTimeout(slots[k].timer);
+      delete slots[k];
+    });
+  }
+
   function attachNative() {
     var nb = window.GarlandBridge;
     if (!nb || typeof nb.postMessage !== 'function') return false;
-    transport = { kind: 'native', send: function (s) { nb.postMessage(s); } };
-    var handler = function (e) { deliver(e && e.data !== undefined ? e.data : e); };
+    nativeTransport = { kind: 'native', send: function (s) { nb.postMessage(s); } };
+    if (!manualDemo) transport = nativeTransport;
+    var handler = function (e) { if (transport === nativeTransport) deliver(e && e.data !== undefined ? e.data : e); };
     if (typeof nb.addEventListener === 'function') nb.addEventListener('message', handler);
     else nb.onmessage = handler;
     return true;
@@ -78,13 +93,32 @@
   window.addEventListener('message', function (e) {
     if (e.data !== 'garland:port' || !e.ports || !e.ports[0]) return;
     var port = e.ports[0];
-    port.onmessage = function (ev) { deliver(ev.data); };
-    transport = { kind: 'port', send: function (s) { port.postMessage(s); } };
-    emit('bridge.ready', { kind: 'port' });
+    var pt = { kind: 'port', send: function (s) { port.postMessage(s); } };
+    nativeTransport = pt;
+    port.onmessage = function (ev) { if (transport === pt) deliver(ev.data); };
+    if (!manualDemo) {
+      transport = pt;
+      emit('bridge.ready', { kind: 'port' });
+    }
   });
 
   function useSimulator(sim) {
-    transport = { kind: 'sim', send: function (s) { sim.receive(s, deliver); } };
+    var st = { kind: 'sim', send: function (s) { sim.receive(s, function (raw) { if (transport === st) deliver(raw); }); } };
+    transport = st;
+  }
+
+  function enterDemo(sim) {
+    manualDemo = true;
+    cancelPending();
+    useSimulator(sim);
+  }
+
+  function exitDemo() {
+    if (!nativeTransport) return false;
+    manualDemo = false;
+    cancelPending();
+    transport = nativeTransport;
+    return true;
   }
 
   function call(method, params) {
@@ -145,6 +179,9 @@
   G.bridge = {
     METHODS: METHODS, EVENTS: EVENTS, ERROR_CODES: ERROR_CODES, COALESCE_MS: COALESCE_MS,
     attachNative: attachNative, useSimulator: useSimulator,
+    enterDemo: enterDemo, exitDemo: exitDemo,
+    hasNative: function () { return !!nativeTransport; },
+    isManualDemo: function () { return manualDemo; },
     call: call, set: set, on: on, emit: emit, stats: stats,
     kind: function () { return transport ? transport.kind : 'none'; }
   };

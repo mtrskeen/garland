@@ -15,6 +15,7 @@ static jmethodID m_bleConnect = NULL;
 static jmethodID m_bleDisconnect = NULL;
 static jmethodID m_bleWrite = NULL;
 static jmethodID m_bleSubscribe = NULL;
+static jmethodID m_bleRead = NULL;
 static jmethodID m_bleInspectGatt = NULL;
 
 static jmethodID m_netStateJson = NULL;
@@ -91,6 +92,7 @@ void garland_jni_init_refs(JNIEnv* env, jobject hostObj) {
     m_bleDisconnect   = (*env)->GetMethodID(env, cls, "bleDisconnect", "(Ljava/lang/String;)V");
     m_bleWrite        = (*env)->GetMethodID(env, cls, "bleWrite", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[BZ)Ljava/lang/String;");
     m_bleSubscribe    = (*env)->GetMethodID(env, cls, "bleSubscribe", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+    m_bleRead         = (*env)->GetMethodID(env, cls, "bleRead", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
     m_bleInspectGatt  = (*env)->GetMethodID(env, cls, "bleInspectGatt", "(Ljava/lang/String;)Ljava/lang/String;");
 
     m_netStateJson    = (*env)->GetMethodID(env, cls, "netStateJson", "()Ljava/lang/String;");
@@ -222,6 +224,23 @@ char* garland_java_ble_subscribe(const char* mac, const char* svc, const char* c
     jstring jsvc = (*env)->NewStringUTF(env, svc ? svc : "");
     jstring jchr = (*env)->NewStringUTF(env, chr ? chr : "");
     jstring res = (jstring)(*env)->CallObjectMethod(env, g_host, m_bleSubscribe, jmac, jsvc, jchr);
+    clear_exception(env);
+    (*env)->DeleteLocalRef(env, jmac);
+    (*env)->DeleteLocalRef(env, jsvc);
+    (*env)->DeleteLocalRef(env, jchr);
+    char* out = jstring_to_cstr(env, res);
+    detach_env(attached);
+    return out;
+}
+
+char* garland_java_ble_read(const char* mac, const char* svc, const char* chr) {
+    int attached = 0;
+    JNIEnv* env = attach_env(&attached);
+    if (!env || !g_host || !m_bleRead) { detach_env(attached); return NULL; }
+    jstring jmac = (*env)->NewStringUTF(env, mac ? mac : "");
+    jstring jsvc = (*env)->NewStringUTF(env, svc ? svc : "");
+    jstring jchr = (*env)->NewStringUTF(env, chr ? chr : "");
+    jstring res = (jstring)(*env)->CallObjectMethod(env, g_host, m_bleRead, jmac, jsvc, jchr);
     clear_exception(env);
     (*env)->DeleteLocalRef(env, jmac);
     (*env)->DeleteLocalRef(env, jsvc);

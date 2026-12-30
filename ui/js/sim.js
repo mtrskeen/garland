@@ -284,12 +284,46 @@
     { address: '02:00:5A:00:01:02', name: 'LEDnetWF02001D3C', family: 'zengge', model: 'LEDnetWF · Classic RGB', subProtocol: 'zengge_unified', rssi: -58, delay: 500 },
     { address: '02:00:B1:00:01:03', name: 'SP621E', family: 'banlanx', model: 'SP621E', subProtocol: 'banlanx_gen2', rssi: -66, delay: 900, busy: true },
     { address: '02:00:57:00:01:04', name: 'SL-ST17H 5108', family: 'starlight', model: 'ST17H66', subProtocol: 'starlight_v1', rssi: -74, delay: 1400 },
+    { address: '02:00:00:00:01:08', name: 'ELK-BLEDOM0C', family: 'unknown', model: '', subProtocol: '', rssi: -61, delay: 800,
+      companyId: '—', serviceUuids: ['fff0'], hint: 'ELK-BLEDOM / LotusLamp',
+      devInfo: { deviceName: 'ELK-BLEDOM0C', manufacturer: 'ELK-Tech', modelNumber: 'BLEDOM-RGB', firmwareRev: '1.4.2', hardwareRev: 'Rev.B' },
+      gatt: { mtu: 185, services: [
+        { uuid: '00001800-0000-1000-8000-00805f9b34fb', chars: [{ uuid: '2a00', props: ['R'], valueHex: '45 4C 4B 2D 42 4C 45 44 4F 4D 30 43', valueAscii: 'ELK-BLEDOM0C' }] },
+        { uuid: '0000180a-0000-1000-8000-00805f9b34fb', chars: [
+          { uuid: '2a29', props: ['R'], valueHex: '45 4C 4B 2D 54 65 63 68', valueAscii: 'ELK-Tech' },
+          { uuid: '2a24', props: ['R'], valueHex: '42 4C 45 44 4F 4D 2D 52 47 42', valueAscii: 'BLEDOM-RGB' },
+          { uuid: '2a26', props: ['R'], valueHex: '31 2E 34 2E 32', valueAscii: '1.4.2' }
+        ] },
+        { uuid: '0000fff0-0000-1000-8000-00805f9b34fb', chars: [
+          { uuid: 'fff3', props: ['W', 'WNR'] },
+          { uuid: 'fff4', props: ['R', 'N'], desc: ['2902'], valueHex: '7E 00 04 80 00 01 00 00 EF' }
+        ] }
+      ] },
+      adv: { companyId: '—', serviceUuids: ['fff0'], serviceData: '—', mfr: '—', classifier: 'ELK-BLEDOM / LotusLamp: Префикс имени «ELK-BLEDOM0C» + сервис 0xFFF0 (запись 0xFFF3)' } },
     { address: '02:00:00:00:01:05', name: 'LED-BLE 9E40', family: 'unknown', model: '', subProtocol: '', rssi: -69, delay: 1100,
-      adv: { companyId: '0x0D09', serviceData: 'FFD0: 01 02', mfr: '09 0D 11 9E 40 00 01', classifier: 'Не найдено совпадений: Company ID 0x0D09 не входит в 0x5053 и 0x5A50..0x5A8F, сигнатуры 0x15 0x35 нет' } },
+      companyId: '0x0D09', serviceUuids: ['ffd0'], hint: 'Бюджетный BLE LED-контроллер (0xFFD0)',
+      adv: { companyId: '0x0D09', serviceUuids: ['ffd0'], serviceData: 'FFD0: 01 02', mfr: '09 0D 11 9E 40 00 01', classifier: 'Сервис 0xFFD0: часто используется в бюджетных RGB-лентах' } },
     { address: '02:00:00:00:01:06', name: '', family: 'unknown', model: '', subProtocol: '', rssi: -83, delay: 1700,
-      adv: { companyId: '0x004C', serviceData: '—', mfr: '4C 00 10 05 0B 1C 8E 22 41', classifier: 'Не найдено совпадений: Company ID 0x004C (Apple), имя пустое' } },
+      companyId: '0x004C', serviceUuids: [],
+      adv: { companyId: '0x004C', serviceData: '—', mfr: '4C 00 10 05 0B 1C 8E 22 41', classifier: 'Совпадений не найдено: Company ID 0x004C (Apple), имя пустое' } },
     { address: '02:00:00:00:01:07', name: 'BT Speaker', family: 'unknown', model: '', subProtocol: '', rssi: -77, delay: 2100,
-      adv: { companyId: '0x0057', serviceData: 'FDDF: 00', mfr: '57 00 2A 91 B4', classifier: 'Не найдено совпадений: аудиоустройство, GATT-сервисов освещения нет' } }
+      companyId: '0x0057', serviceUuids: ['fddf'],
+      adv: { companyId: '0x0057', serviceUuids: ['fddf'], serviceData: 'FDDF: 00', mfr: '57 00 2A 91 B4', classifier: 'Совпадений не найдено: аудиоустройство, GATT-сервисов освещения нет' } }
+  ];
+
+  var DIAG_PROBES = [
+    { id: 'elk_bledom', name: 'ELK-BLEDOM / LotusLamp', hint: '0xFFF0 / 0xFFF3', serviceUuids: ['fff0'], writeUuids: ['fff3'],
+      actions: [{ action: 'on', label: 'Вкл', hex: '7E 00 04 F0 00 01 FF 00 EF' }, { action: 'red', label: 'Красный', hex: '7E 00 05 03 FF 00 00 00 EF' }, { action: 'off', label: 'Выкл', hex: '7E 00 04 00 00 00 FF 00 EF' }] },
+    { id: 'triones', name: 'Triones / HappyLighting', hint: '0xFFD5 / 0xFFD9', serviceUuids: ['ffd5', 'ffe5'], writeUuids: ['ffd9', 'ffe9'],
+      actions: [{ action: 'on', label: 'Вкл', hex: 'CC 23 33' }, { action: 'red', label: 'Красный', hex: '56 FF 00 00 00 F0 AA' }, { action: 'off', label: 'Выкл', hex: 'CC 24 33' }] },
+    { id: 'magichome', name: 'MagicHome BLE (0xFFE5)', hint: '0xFFE5 / 0xFFE9', serviceUuids: ['ffe5', 'ffff'], writeUuids: ['ffe9', 'ff01'],
+      actions: [{ action: 'on', label: 'Вкл', hex: '71 23 0F A3' }, { action: 'red', label: 'Красный', hex: '31 FF 00 00 00 F0 0F 2F' }, { action: 'off', label: 'Выкл', hex: '71 24 0F A4' }] },
+    { id: 'zengge', name: 'Zengge (LEDnetWF)', hint: '0xFFFF / 0xFF01', serviceUuids: ['ffff'], writeUuids: ['ff01'],
+      actions: [{ action: 'on', label: 'Вкл', hex: '00 01 80 00 00 04 05 0B 71 23 0F A3' }, { action: 'red', label: 'Красный', hex: '00 02 80 00 00 09 0A 0B 31 FF 00 00 00 00 F0 0F 2F' }, { action: 'off', label: 'Выкл', hex: '00 03 80 00 00 04 05 0B 71 24 0F A4' }] },
+    { id: 'banlanx', name: 'BanlanX (SP5xxE / SP6xxE)', hint: '0xFFE0 / 0xFFE1', serviceUuids: ['ffe0'], writeUuids: ['ffe1'],
+      actions: [{ action: 'on', label: 'Вкл', hex: 'A0 62 01 01' }, { action: 'red', label: 'Красный', hex: 'A0 69 04 FF 00 00 FF' }, { action: 'off', label: 'Выкл', hex: 'A0 62 01 00' }] },
+    { id: 'starlight', name: 'Star Lighting (ST17Hxx)', hint: '0xFFF0 / 0xFFF3', serviceUuids: ['fff0'], writeUuids: ['fff3'],
+      actions: [{ action: 'on', label: 'Вкл', hex: 'BC 01 01 01 55' }, { action: 'red', label: 'Красный', hex: 'BC 04 06 00 00 03 E8 00 00 FF 00 00 55' }, { action: 'off', label: 'Выкл', hex: 'BC 01 01 00 55' }] }
   ];
 
   /* ---------- frame encoders (mirror internal/protocol codecs) ---------- */
@@ -442,11 +476,13 @@
   function lanEvent() { event('lan.networkState', { network: scenario.lan === 'on' ? 'wifi' : 'unavailable', apSsid: joinedSsid() }); }
   function bleState() { return scenario.adapter === 'off' ? 'off' : scenario.adapter === 'perm' ? 'permissions_missing' : 'on'; }
 
-  function pushFrame(dev, dir, bytes, note) {
-    var fr = { ts: now(), deviceId: dev.id, dir: dir, char: dir === 'TX' ? dev.tx : dev.rx, hex: typeof bytes === 'string' ? bytes : U.hexBytes(bytes), json: typeof bytes === 'string', note: note };
+  function pushFrame(dev, dir, bytes, note, charOverride) {
+    var ch = charOverride || (dir === 'TX' ? dev.tx : dev.rx) || 'GATT';
+    var fr = { ts: now(), deviceId: dev.id, dir: dir, char: ch, hex: typeof bytes === 'string' ? bytes : U.hexBytes(bytes), json: typeof bytes === 'string', note: note };
     frames.unshift(fr);
-    if (frames.length > 50) frames.length = 50;
+    if (frames.length > 200) frames.length = 200;
     event('diag.frame', fr);
+    return fr;
   }
 
   function tx(dev, op, a) {
@@ -601,6 +637,7 @@
         event('scan.discovered', {
           address: c.address, name: c.name, family: c.family, model: c.model, subProtocol: c.subProtocol,
           transport: c.transport === 'wifi' ? 'wifi_lan' : 'ble', ip: c.ip || null,
+          companyId: c.companyId || (c.adv && c.adv.companyId) || '', serviceUuids: c.serviceUuids || [], hint: c.hint || '',
           rssi: c.rssi + Math.round(Math.random() * 6 - 3), compatible: c.family !== 'unknown', busy: !!c.busy
         });
       }, c.delay));
@@ -776,7 +813,151 @@
     return { added: p.add !== false, device: publicDevice(dev), info: dev.info };
   }
 
+  var diagSess = null;
+  var wifiProbes = {};
+
+  function simIsLocalHost(raw) {
+    var h = String(raw || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/:[0-9]+$/, '');
+    if (!h || h === 'localhost' || /\.localhost$/.test(h)) return null;
+    if (/\.local$/.test(h)) return h;
+    var m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+    if (!m) return null;
+    var a = +m[1], b = +m[2], c = +m[3], d = +m[4];
+    if (a > 255 || b > 255 || c > 255 || d > 255) return null;
+    if (a === 4 && b === 3 && c === 2 && d === 1) return h;
+    if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254)) return h;
+    return null;
+  }
+
+  function simClassifyBle(mac, name, gatt, adv) {
+    var un = String(name || '').toUpperCase();
+    if (un.indexOf('ELK-BLEDOM') === 0) return { guessedFamily: 'ELK-BLEDOM / LotusLamp', confidence: 'high', reasons: ['Префикс имени «' + name + '»', 'Сервис 0xFFF0, характеристика записи 0xFFF3'], suggestedProbes: ['elk_bledom', 'starlight'] };
+    if (adv && adv.companyId === '0x0D09') return { guessedFamily: 'Бюджетный BLE LED-контроллер (0xFFD0)', confidence: 'medium', reasons: ['Найден сервис 0xFFD0 (характерно для RGB-лент)'], suggestedProbes: ['triones', 'elk_bledom', 'magichome'] };
+    if (un.indexOf('LEDNET') === 0 || (adv && String(adv.companyId || '').indexOf('0x5A') === 0)) return { guessedFamily: 'Zengge (LEDnetWF / IOTBT)', confidence: 'high', reasons: ['Сигнатура Zengge 0x5Axx и сервис 0xFFFF'], suggestedProbes: ['zengge', 'magichome'] };
+    if (adv && adv.companyId === '0x5053') return { guessedFamily: 'BanlanX (SP5xxE / SP6xxE)', confidence: 'high', reasons: ['Company ID 0x5053 и сервис 0xFFE0'], suggestedProbes: ['banlanx'] };
+    if (adv && adv.classifier) return { guessedFamily: 'Неизвестный контроллер', confidence: 'low', reasons: [adv.classifier], suggestedProbes: ['elk_bledom', 'triones'] };
+    return { guessedFamily: 'Неизвестный контроллер', confidence: 'low', reasons: ['Явных LED-сигнатур не найдено — попробуйте 1-тап пробники'], suggestedProbes: ['elk_bledom', 'triones', 'magichome'] };
+  }
+
+  function openDiagSession(p) {
+    if (scenario.adapter !== 'on') throw err(scenario.adapter === 'perm' ? 'BLE_PERMISSIONS_DENIED' : 'BLE_ADAPTER_OFF', 'Bluetooth недоступен');
+    var mac = String(p.deviceId || p.address || '').toUpperCase();
+    var dev = world.devices[mac];
+    var c = SCAN_POOL.filter(function (x) { return x.address === mac; })[0];
+    if (!dev && !c) throw err('DEVICE_NOT_FOUND', 'Устройство не найдено');
+    var name = dev ? dev.name : (c.name || '');
+    var advSrc = dev ? dev.adv : (c.adv || { companyId: '—', serviceData: '—', mfr: '—', classifier: '' });
+    var gatt = clone(dev ? dev.gatt : (c.gatt || { mtu: 23, services: [
+      { uuid: '0000ffd0-0000-1000-8000-00805f9b34fb', chars: [{ uuid: 'ffd1', props: ['W'] }, { uuid: 'ffd4', props: ['N'], desc: ['2902'] }] },
+      { uuid: '0000180f-0000-1000-8000-00805f9b34fb', chars: [{ uuid: '2a19', props: ['R', 'N'], desc: ['2902'], valueHex: '64', valueAscii: 'd' }] }] }));
+    var devInfo = clone((c && c.devInfo) || (dev ? { deviceName: dev.name, modelNumber: dev.model } : { deviceName: name }));
+    var subs = [];
+    (gatt.services || []).forEach(function (sv) {
+      (sv.chars || []).forEach(function (ch) {
+        if ((ch.props || []).indexOf('N') >= 0 || (ch.props || []).indexOf('I') >= 0) subs.push(ch.uuid);
+        if (ch.valueHex) pushFrame({ id: mac }, 'RX', ch.valueHex, 'READ ' + ch.uuid.toUpperCase() + (ch.valueAscii ? ' (' + ch.valueAscii + ')' : ''), ch.uuid.toUpperCase());
+      });
+    });
+    var adv = { mac: mac, name: name, rssi: dev ? dev.state.rssi : c.rssi, companyId: advSrc.companyId || '—', serviceUuids: advSrc.serviceUuids || (c && c.serviceUuids) || [], serviceData: advSrc.serviceData || '—', manufacturerData: advSrc.mfr || '—', scanRecordHex: '02 01 06', classifier: advSrc.classifier || '' };
+    diagOn = true;
+    diagSess = {
+      deviceId: mac, name: name, connected: true, mtu: gatt.mtu || 23,
+      advertisement: adv, deviceInfo: devInfo, gatt: gatt, subscribed: subs,
+      classification: simClassifyBle(mac, name, gatt, adv), probes: clone(DIAG_PROBES), reactions: [], lastTx: null
+    };
+    return clone(diagSess);
+  }
+
+  function diagReadChar(p) {
+    if (!diagSess || diagSess.deviceId !== String(p.deviceId || '').toUpperCase()) throw err('DEVICE_DISCONNECTED', 'Сессия не открыта');
+    var hex = '01 00', ascii = '';
+    (diagSess.gatt.services || []).forEach(function (sv) {
+      (sv.chars || []).forEach(function (ch) {
+        if (ch.uuid === p.charUuid) { hex = ch.valueHex || hex; ascii = ch.valueAscii || ''; ch.valueHex = hex; ch.valueAscii = ascii; }
+      });
+    });
+    pushFrame({ id: diagSess.deviceId }, 'RX', hex, 'READ ' + String(p.charUuid || '').toUpperCase() + (ascii ? ' (' + ascii + ')' : ''), String(p.charUuid || '').toUpperCase());
+    return { deviceId: diagSess.deviceId, serviceUuid: p.serviceUuid || '', charUuid: p.charUuid, hex: hex, ascii: ascii };
+  }
+
+  function diagProbeWrite(p) {
+    if (!diagSess || diagSess.deviceId !== String(p.deviceId || '').toUpperCase()) throw err('DEVICE_DISCONNECTED', 'Сессия не открыта');
+    var hex = '', note = 'Проба HEX';
+    if (p.probeId) {
+      var pr = DIAG_PROBES.filter(function (x) { return x.id === p.probeId; })[0];
+      var act = pr && pr.actions.filter(function (a) { return a.action === (p.action || 'on'); })[0];
+      if (!act) throw err('INVALID_PARAMS', 'Неизвестный пробник');
+      hex = act.hex; note = pr.name + ': ' + act.label;
+    } else {
+      var clean = String(p.hex || '').replace(/0x/gi, '').replace(/[\s:,-]+/g, '');
+      if (!clean || clean.length % 2 !== 0 || /[^0-9a-f]/i.test(clean) || clean.length > 1024) throw err('INVALID_PARAMS', 'Некорректный HEX');
+      hex = clean.toUpperCase().match(/.{2}/g).join(' ');
+    }
+    var chr = String(p.charUuid || 'FFF3').toUpperCase();
+    var fr = pushFrame({ id: diagSess.deviceId }, 'TX', hex, note, chr);
+    diagSess.lastTx = fr;
+    if (diagSess.deviceId === '02:00:00:00:01:08' && /^7E\b/.test(hex)) {
+      setTimeout(function () {
+        if (diagSess && diagSess.deviceId === '02:00:00:00:01:08') {
+          pushFrame({ id: diagSess.deviceId }, 'RX', '7E 00 04 80 00 01 00 00 EF', 'NOTIFY ACK (ELK-BLEDOM)', 'FFF4');
+        }
+      }, 90);
+    }
+    return { deviceId: diagSess.deviceId, serviceUuid: p.serviceUuid || '', charUuid: p.charUuid || '', hex: hex, note: note, frame: fr };
+  }
+
+  function diagMarkReaction(p) {
+    var rec = { ts: now(), reaction: p.reaction || 'other', note: String(p.note || '').slice(0, 300), charUuid: p.charUuid || '', txHex: p.txHex || '', recentRx: [] };
+    var id = String(p.deviceId || '');
+    var wk = id.indexOf('wifi:') === 0 ? id.toLowerCase() : 'wifi:' + id.toLowerCase();
+    if (wifiProbes[wk]) {
+      wifiProbes[wk].reactions.push(rec);
+      return { reaction: rec, reactions: clone(wifiProbes[wk].reactions) };
+    }
+    if (!diagSess || diagSess.deviceId !== id.toUpperCase()) throw err('DEVICE_NOT_FOUND', 'Сессия не найдена');
+    if (diagSess.lastTx) { rec.charUuid = rec.charUuid || diagSess.lastTx.char; rec.txHex = rec.txHex || diagSess.lastTx.hex; rec.txFrameTs = diagSess.lastTx.ts; }
+    rec.recentRx = frames.filter(function (f) { return f.deviceId === diagSess.deviceId && f.dir === 'RX'; }).slice(0, 5);
+    diagSess.reactions.push(rec);
+    return { reaction: rec, reactions: clone(diagSess.reactions) };
+  }
+
+  function diagProbeHttp(p) {
+    if (scenario.lan !== 'on') throw err('LAN_UNAVAILABLE', 'Телефон не подключён к Wi-Fi');
+    var clean = simIsLocalHost(p.host);
+    if (!clean) throw err('INVALID_PARAMS', 'Разрешены только локальные адреса (RFC1918, .local или 4.3.2.1)');
+    var devId = 'wifi:' + clean;
+    var isDemoNode = clean === '192.168.1.95';
+    var res = {
+      deviceId: devId, host: clean, resolvedIp: /^[0-9.]+$/.test(clean) ? clean : '192.168.1.95',
+      ports: [{ port: 80, open: isDemoNode }, { port: 5577, open: isDemoNode }, { port: 8080, open: false }],
+      httpProbes: isDemoNode ? [
+        { path: '/', status: 200, server: 'HF-LPB100', contentType: 'text/html', preview: '<html><title>LED Wi-Fi Controller</title><body>AK001-ZJ2147</body></html>' },
+        { path: '/json/info', status: 404, server: 'HF-LPB100', contentType: 'text/plain', preview: 'Not Found' },
+        { path: '/cm?cmnd=Status0', status: 404, server: 'HF-LPB100', contentType: 'text/plain', preview: 'Not Found' }
+      ] : [
+        { path: '/', error: 'connection refused' }, { path: '/json/info', error: 'connection refused' }, { path: '/cm?cmnd=Status0', error: 'connection refused' }
+      ],
+      classification: isDemoNode
+        ? { guessedFamily: 'MagicHome Wi-Fi (TCP 5577)', confidence: 'high', reasons: ['Открыт TCP-порт 5577 — характерно для MagicHome / Flux Wi-Fi контроллеров', 'HTTP / ответил сигнатурой HF-LPB100 / AK001-ZJ2147'] }
+        : { guessedFamily: 'Узел не отвечает', confidence: 'low', reasons: ['Порты 80, 5577 и 8080 не ответили'] },
+      reactions: []
+    };
+    wifiProbes[devId] = res;
+    if (isDemoNode) pushFrame({ id: devId }, 'RX', 'HTTP 200 / · HF-LPB100 (TCP 5577 open)', 'HTTP-слепок узла', 'HTTP');
+    return clone(res);
+  }
+
   function dump(p) {
+    var wk = String(p.deviceId || '').toLowerCase();
+    if (wifiProbes[wk]) {
+      var wr = wifiProbes[wk];
+      return {
+        schema: 'garland.wifiProbeDump/1', capturedAt: new Date().toISOString(),
+        host: wr.host, resolvedIp: wr.resolvedIp, ports: wr.ports, httpProbes: wr.httpProbes,
+        classification: wr.classification, reactions: wr.reactions,
+        frames: frames.filter(function (f) { return f.deviceId === wr.deviceId; }).slice(0, 200)
+      };
+    }
     var dev = world.devices[p.deviceId];
     if (dev && dev.state.connection === 'ready') { tx(dev, 'query', {}); var sr = stateResponse(dev); pushFrame(dev, 'RX', sr[0], sr[1]); }
     if (dev && isWifi(dev)) {
@@ -788,7 +969,16 @@
         info: { ver: dev.info.ver, arch: dev.info.arch, leds: { count: dev.info.leds, fps: dev.info.fps }, wifi: { signal: dev.info.wifiSignalPct, rssi: dev.info.rssi }, uptime: dev.info.uptimeS, freeheap: dev.info.freeHeap, mac: dev.info.mac },
         state: JSON.parse(stateResponse(dev)[0]).state,
         cfg: { hw: { led: { total: dev.config.ledCount, maxpwr: dev.config.maxPowerMa || 0, ins: [{ start: 0, len: dev.config.ledCount, order: WLED_ORDER[dev.config.colorOrder] }] } }, def: { on: !!dev.config.bootOn, bri: pct255(dev.config.bootBrightness || 0), ps: dev.config.bootPresetId || 0 } },
-        frames: frames.filter(function (f) { return f.deviceId === dev.id; }).slice(0, 50)
+        frames: frames.filter(function (f) { return f.deviceId === dev.id; }).slice(0, 200)
+      };
+    }
+    if (diagSess && diagSess.deviceId === String(p.deviceId || '').toUpperCase()) {
+      return {
+        schema: 'garland.gattDump/1', capturedAt: new Date().toISOString(),
+        device: { id: diagSess.deviceId, name: diagSess.name, family: dev ? dev.family : 'unknown', subProtocol: dev ? dev.subProtocol : '', model: dev ? dev.model : '' },
+        advertisement: diagSess.advertisement, deviceInfo: diagSess.deviceInfo, gatt: diagSess.gatt,
+        classification: diagSess.classification, reactions: diagSess.reactions,
+        frames: frames.filter(function (f) { return f.deviceId === diagSess.deviceId; }).slice(0, 200)
       };
     }
     var c = SCAN_POOL.filter(function (x) { return x.address === p.deviceId; })[0];
@@ -801,16 +991,16 @@
     var nm = (dev ? (dev.family === 'zengge' ? 'LEDnetWF02001D3C' : dev.model) : c.name || '').split('').map(function (ch) { return ch.charCodeAt(0) & 255; });
     if (nm.length) raw = raw.concat([nm.length + 1, 0x09], nm);
     if (adv.mfr !== '—') raw = raw.concat([adv.mfr.split(' ').length + 1, 0xFF], adv.mfr.split(' ').map(function (h) { return parseInt(h, 16); }));
-    var gatt = dev ? dev.gatt : { mtu: 23, services: [
+    var gatt = dev ? dev.gatt : (c.gatt || { mtu: 23, services: [
       { uuid: '0000ffd0-0000-1000-8000-00805f9b34fb', chars: [{ uuid: 'ffd1', props: ['W'] }, { uuid: 'ffd4', props: ['N'], desc: ['2902'] }] },
-      { uuid: '0000180f-0000-1000-8000-00805f9b34fb', chars: [{ uuid: '2a19', props: ['R', 'N'], desc: ['2902'] }] }] };
+      { uuid: '0000180f-0000-1000-8000-00805f9b34fb', chars: [{ uuid: '2a19', props: ['R', 'N'], desc: ['2902'] }] }] });
     return {
       schema: 'garland.gattDump/1',
       capturedAt: new Date().toISOString(),
       device: { id: mac, name: name, family: dev ? dev.family : 'unknown', subProtocol: dev ? dev.subProtocol : '', model: dev ? dev.model : '' },
       advertisement: { mac: mac, name: name, rssi: rssi, companyId: adv.companyId, serviceData: adv.serviceData, manufacturerData: adv.mfr, scanRecordHex: U.hexBytes(raw), classifier: adv.classifier },
       gatt: gatt,
-      frames: frames.filter(function (f) { return f.deviceId === mac; }).slice(0, 50)
+      frames: frames.filter(function (f) { return f.deviceId === mac; }).slice(0, 200)
     };
   }
 
@@ -983,7 +1173,13 @@
     'favorite.save': function (p) { return favoriteSave(p); },
     'favorite.delete': function (p) { world.favorites = world.favorites.filter(function (f) { return f.id !== p.favoriteId; }); return {}; },
     'favorite.apply': function (p) { return favoriteApply(p); },
-    'diag.captureDump': function (p) { diagOn = true; return dump(p); }
+    'diag.captureDump': function (p) { diagOn = true; return dump(p); },
+    'diag.openSession': function (p) { return openDiagSession(p); },
+    'diag.closeSession': function () { diagSess = null; diagOn = false; return {}; },
+    'diag.readChar': function (p) { return diagReadChar(p); },
+    'diag.probeWrite': function (p) { return diagProbeWrite(p); },
+    'diag.markReaction': function (p) { return diagMarkReaction(p); },
+    'diag.probeHttp': function (p) { return diagProbeHttp(p); }
   };
 
   function syncScenario() {
@@ -1039,7 +1235,12 @@
       else event('ble.adapterState', { adapter: bleState() });
     },
     setDiag: function (on) { diagOn = !!on; },
-    stop: function () { stopScan(); diagOn = false; },
+    stop: function () { stopScan(); diagOn = false; diagSess = null; },
+    reset: function () {
+      stopScan(); diagOn = false; diagSess = null; wifiProbes = {}; frames = []; addAttempts = {};
+      scenario = { adapter: 'on', lan: 'on', busyBanlanx: false, empty: false };
+      world = makeWorld(false); stayOffline = { '02:00:B1:00:00:04': true };
+    },
     frames: function () { return frames.slice(); }
   };
 })(window.G = window.G || {});

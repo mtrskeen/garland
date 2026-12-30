@@ -6,7 +6,6 @@ package core
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -52,14 +51,18 @@ type Engine struct {
 	onEvent      EventFunc
 	minWritePace time.Duration
 
-	devices    map[string]*deviceRuntime
-	order      []string
-	groups     map[string]model.Group
-	groupOrder []string
-	favorites  []model.Favorite
-	presets    []model.CrossPreset
-	discovered map[string]model.DiscoveredDevice
-	scanCancel context.CancelFunc
+	devices     map[string]*deviceRuntime
+	order       []string
+	groups      map[string]model.Group
+	groupOrder  []string
+	favorites   []model.Favorite
+	presets     []model.CrossPreset
+	discovered  map[string]model.DiscoveredDevice
+	scanCancel  context.CancelFunc
+	activeDiag  *diagSession
+	wifiProbes  map[string]*wifiProbeSession
+	probeDial   ProbeDialFunc
+	probeLookup ProbeLookupFunc
 }
 
 // Options configures a new Engine instance.
@@ -100,8 +103,9 @@ func New(opts Options) (*Engine, error) {
 		groups:       make(map[string]model.Group),
 		presets:      model.DefaultCrossPresets(),
 		discovered:   make(map[string]model.DiscoveredDevice),
+		wifiProbes:   make(map[string]*wifiProbeSession),
 	}
-	e.frames = transport.NewFrameLog(50, func(fr model.DiagFrame) {
+	e.frames = transport.NewFrameLog(200, func(fr model.DiagFrame) {
 		e.emit("diag.frame", fr)
 	})
 
@@ -136,9 +140,10 @@ func (e *Engine) paceForDevice(dev *model.Device) time.Duration {
 	return transport.DefaultMinWriteInterval
 }
 
-// Close shuts down active scans, WebSocket loops, and per-device command queues.
+// Close shuts down active scans, diagnostic sessions, WebSocket loops, and per-device command queues.
 func (e *Engine) Close() {
 	_ = e.StopScan()
+	_ = e.CloseDiagSession("")
 	e.mu.Lock()
 	rts := make([]*deviceRuntime, 0, len(e.devices))
 	for _, rt := range e.devices {
@@ -703,13 +708,18 @@ func (e *Engine) Connect(ctx context.Context, deviceID string) error {
 
 // Disconnect disconnects a saved garland.
 func (e *Engine) Disconnect(ctx context.Context, deviceID string) error {
-	rt, err := e.getDevice(deviceID)
-	if err != nil {
+	if rt, err := e.getDevice(deviceID); err != nil {
+		// Also clean up an active raw diagnostic session if disconnected externally.
+		if ds := e.getActiveDiag(strings.ToUpper(deviceID)); ds != nil {
+			_ = e.CloseDiagSession(deviceID)
+			return nil
+		}
 		return err
+	} else {
+		return rt.queue.EnqueueOrdered(ctx, func(c context.Context) error {
+			return rt.drv.Disconnect(c)
+		})
 	}
-	return rt.queue.EnqueueOrdered(ctx, func(c context.Context) error {
-		return rt.drv.Disconnect(c)
-	})
 }
 
 // SetPower switches a garland on or off (Ordered queue).
@@ -1399,61 +1409,6 @@ func (e *Engine) ApplyFavorite(ctx context.Context, favoriteID string) error {
 		return e.SetBrightness(ctx, fav.Target.ID, *snap.Brightness, true)
 	}
 	return nil
-}
-
-// CaptureDump builds a complete JSON diagnostic dump for a saved or unknown BLE/WLED device.
-func (e *Engine) CaptureDump(ctx context.Context, deviceID string, share bool) (any, error) {
-	var dump any
-	if rt, err := e.getDevice(deviceID); err == nil {
-		dump, err = rt.drv.CaptureDump(ctx)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		// Support raw BLE dump of unknown / not-yet-added discovered BLE peripherals.
-		e.mu.RLock()
-		disc, ok := e.discovered[deviceID]
-		if !ok {
-			disc, ok = e.discovered[strings.ToUpper(deviceID)]
-		}
-		e.mu.RUnlock()
-		if !ok {
-			return nil, model.NewError(model.ErrDeviceNotFound, "device not found for diagnostics")
-		}
-		gatt, _ := e.ble.InspectGatt(ctx, disc.Address)
-		if gatt == nil {
-			if sess, err := e.ble.Connect(ctx, disc.Address, 186); err == nil && sess != nil {
-				gatt = &model.GattTree{MTU: sess.MTU, Services: sess.Services}
-				_ = e.ble.Disconnect(disc.Address)
-			} else {
-				gatt = &model.GattTree{MTU: 23, Services: []model.GattService{}}
-			}
-		}
-		adv := model.AdvInfoDiag{MAC: disc.Address, Name: disc.Name, RSSI: disc.RSSI, CompanyID: "—", ServiceData: "—", ManufacturerData: "—"}
-		if disc.AdvDiag != nil {
-			adv = *disc.AdvDiag
-		}
-		dump = model.BleDump{
-			Schema:     "garland.gattDump/1",
-			CapturedAt: time.Now().UTC().Format(time.RFC3339),
-			Device: model.BleDumpDevice{
-				ID:          disc.Address,
-				Name:        disc.Name,
-				Family:      disc.Family,
-				SubProtocol: disc.SubProtocol,
-				Model:       disc.Model,
-			},
-			Advertisement: adv,
-			Gatt:          *gatt,
-			Frames:        e.frames.ForDevice(disc.Address, 50),
-		}
-	}
-
-	if share && e.net != nil {
-		raw, _ := json.MarshalIndent(dump, "", "  ")
-		_ = e.net.ShareText("Garland Diagnostics", string(raw))
-	}
-	return dump, nil
 }
 
 // --- internal helpers ---

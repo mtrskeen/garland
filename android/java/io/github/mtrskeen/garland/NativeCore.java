@@ -75,6 +75,10 @@ public final class NativeCore {
         return ble != null ? ble.subscribe(mac, svcUuid, chrUuid) : "ERROR:DEVICE_DISCONNECTED:BLE bridge unavailable";
     }
 
+    public String bleRead(String mac, String svcUuid, String chrUuid) {
+        return ble != null ? ble.read(mac, svcUuid, chrUuid) : "ERROR:DEVICE_DISCONNECTED:BLE bridge unavailable";
+    }
+
     public String bleInspectGatt(String mac) {
         return ble != null ? ble.inspectGatt(mac) : "ERROR:DEVICE_NOT_FOUND:BLE bridge unavailable";
     }

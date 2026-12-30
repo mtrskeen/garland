@@ -414,39 +414,45 @@ type CrossPreset struct {
 
 // DiscoveredDevice is emitted via scan.discovered during BLE/mDNS discovery.
 type DiscoveredDevice struct {
-	Address     string       `json:"address"`
-	Name        string       `json:"name"`
-	Family      string       `json:"family"`
-	Model       string       `json:"model"`
-	SubProtocol string       `json:"subProtocol"`
-	Transport   string       `json:"transport"` // "ble" | "wifi_lan"
-	IP          string       `json:"ip,omitempty"`
-	Host        string       `json:"host,omitempty"`
-	RSSI        int          `json:"rssi"`
-	Compatible  bool         `json:"compatible"`
-	Busy        bool         `json:"busy"`
-	BLEVersion  byte         `json:"-"`
-	ProductID   uint16       `json:"-"`
-	AdvDiag     *AdvInfoDiag `json:"-"`
+	Address      string       `json:"address"`
+	Name         string       `json:"name"`
+	Family       string       `json:"family"`
+	Model        string       `json:"model"`
+	SubProtocol  string       `json:"subProtocol"`
+	Transport    string       `json:"transport"` // "ble" | "wifi_lan"
+	IP           string       `json:"ip,omitempty"`
+	Host         string       `json:"host,omitempty"`
+	RSSI         int          `json:"rssi"`
+	Compatible   bool         `json:"compatible"`
+	Busy         bool         `json:"busy"`
+	CompanyID    string       `json:"companyId,omitempty"`
+	ServiceUUIDs []string     `json:"serviceUuids,omitempty"`
+	Hint         string       `json:"hint,omitempty"`
+	BLEVersion   byte         `json:"-"`
+	ProductID    uint16       `json:"-"`
+	AdvDiag      *AdvInfoDiag `json:"-"`
 }
 
 // AdvInfoDiag stores raw BLE advertisement details for one-tap diagnostics.
 type AdvInfoDiag struct {
-	MAC              string `json:"mac"`
-	Name             string `json:"name"`
-	RSSI             int    `json:"rssi"`
-	CompanyID        string `json:"companyId"`
-	ServiceData      string `json:"serviceData"`
-	ManufacturerData string `json:"manufacturerData"`
-	ScanRecordHex    string `json:"scanRecordHex"`
-	Classifier       string `json:"classifier"`
+	MAC              string   `json:"mac"`
+	Name             string   `json:"name"`
+	RSSI             int      `json:"rssi"`
+	CompanyID        string   `json:"companyId"`
+	ServiceUUIDs     []string `json:"serviceUuids,omitempty"`
+	ServiceData      string   `json:"serviceData"`
+	ManufacturerData string   `json:"manufacturerData"`
+	ScanRecordHex    string   `json:"scanRecordHex"`
+	Classifier       string   `json:"classifier"`
 }
 
 // GattChar describes a GATT characteristic for diagnostics.
 type GattChar struct {
-	UUID  string   `json:"uuid"`
-	Props []string `json:"props"`
-	Desc  []string `json:"desc,omitempty"`
+	UUID       string   `json:"uuid"`
+	Props      []string `json:"props"`
+	Desc       []string `json:"desc,omitempty"`
+	ValueHex   string   `json:"valueHex,omitempty"`
+	ValueASCII string   `json:"valueAscii,omitempty"`
 }
 
 // GattService describes a GATT service and its characteristics.
@@ -505,14 +511,122 @@ type LANStatus struct {
 	ApSsid  *string `json:"apSsid"`
 }
 
+// DiagDeviceInfo holds parsed standard 0x1800 (Generic Access) and 0x180A (Device Info) fields.
+type DiagDeviceInfo struct {
+	DeviceName   string `json:"deviceName,omitempty"`
+	Appearance   string `json:"appearance,omitempty"`
+	Manufacturer string `json:"manufacturer,omitempty"`
+	ModelNumber  string `json:"modelNumber,omitempty"`
+	SerialNumber string `json:"serialNumber,omitempty"`
+	HardwareRev  string `json:"hardwareRev,omitempty"`
+	FirmwareRev  string `json:"firmwareRev,omitempty"`
+	SoftwareRev  string `json:"softwareRev,omitempty"`
+	PnPID        string `json:"pnpId,omitempty"`
+}
+
+// DiagClassification summarizes heuristic protocol matching for an unknown device.
+type DiagClassification struct {
+	GuessedFamily   string   `json:"guessedFamily"`
+	Confidence      string   `json:"confidence"` // "high" | "medium" | "low"
+	Reasons         []string `json:"reasons"`
+	SuggestedProbes []string `json:"suggestedProbes,omitempty"`
+}
+
+// DiagProbeAction describes one safe one-tap probe command (on / red / off).
+type DiagProbeAction struct {
+	Action string `json:"action"` // "on" | "red" | "off"
+	Label  string `json:"label"`
+	Hex    string `json:"hex"`
+}
+
+// DiagProbePreset groups one-tap probe commands for a known LED controller protocol.
+type DiagProbePreset struct {
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	Hint         string            `json:"hint,omitempty"`
+	ServiceUUIDs []string          `json:"serviceUuids,omitempty"`
+	WriteUUIDs   []string          `json:"writeUuids,omitempty"`
+	Actions      []DiagProbeAction `json:"actions"`
+}
+
+// DiagReaction binds a user-observed light reaction to the TX command and recent RX frames.
+type DiagReaction struct {
+	TS        int64       `json:"ts"`
+	Reaction  string      `json:"reaction"` // "turned_on" | "changed_color" | "blinked" | "turned_off" | "other"
+	Note      string      `json:"note,omitempty"`
+	CharUUID  string      `json:"charUuid,omitempty"`
+	TXHex     string      `json:"txHex,omitempty"`
+	TXFrameTS int64       `json:"txFrameTs,omitempty"`
+	RecentRX  []DiagFrame `json:"recentRx,omitempty"`
+}
+
+// DiagSessionInfo is returned by diag.openSession for an interactive BLE GATT session.
+type DiagSessionInfo struct {
+	DeviceID       string             `json:"deviceId"`
+	Name           string             `json:"name"`
+	Connected      bool               `json:"connected"`
+	MTU            int                `json:"mtu"`
+	Advertisement  AdvInfoDiag        `json:"advertisement"`
+	DeviceInfo     DiagDeviceInfo     `json:"deviceInfo"`
+	Gatt           GattTree           `json:"gatt"`
+	Subscribed     []string           `json:"subscribed"`
+	Classification DiagClassification `json:"classification"`
+	Probes         []DiagProbePreset  `json:"probes"`
+	Reactions      []DiagReaction     `json:"reactions"`
+}
+
+// DiagPortResult reports the TCP reachability of a typical local LED port.
+type DiagPortResult struct {
+	Port   int    `json:"port"`
+	Open   bool   `json:"open"`
+	Banner string `json:"banner,omitempty"`
+}
+
+// DiagHTTPProbe holds a short bounded HTTP probe snapshot for a local path.
+type DiagHTTPProbe struct {
+	Path        string `json:"path"`
+	Status      int    `json:"status,omitempty"`
+	Server      string `json:"server,omitempty"`
+	ContentType string `json:"contentType,omitempty"`
+	Preview     string `json:"preview,omitempty"`
+	Error       string `json:"error,omitempty"`
+}
+
+// DiagHTTPResult is returned by diag.probeHttp for an unknown local Wi-Fi node.
+type DiagHTTPResult struct {
+	DeviceID       string             `json:"deviceId"`
+	Host           string             `json:"host"`
+	ResolvedIP     string             `json:"resolvedIp"`
+	Ports          []DiagPortResult   `json:"ports"`
+	HTTPProbes     []DiagHTTPProbe    `json:"httpProbes"`
+	Classification DiagClassification `json:"classification"`
+	Reactions      []DiagReaction     `json:"reactions"`
+}
+
 // BleDump is the JSON schema returned by diag.captureDump for BLE devices.
 type BleDump struct {
-	Schema        string        `json:"schema"`
-	CapturedAt    string        `json:"capturedAt"`
-	Device        BleDumpDevice `json:"device"`
-	Advertisement AdvInfoDiag   `json:"advertisement"`
-	Gatt          GattTree      `json:"gatt"`
-	Frames        []DiagFrame   `json:"frames"`
+	Schema         string              `json:"schema"`
+	CapturedAt     string              `json:"capturedAt"`
+	Device         BleDumpDevice       `json:"device"`
+	Advertisement  AdvInfoDiag         `json:"advertisement"`
+	DeviceInfo     *DiagDeviceInfo     `json:"deviceInfo,omitempty"`
+	Gatt           GattTree            `json:"gatt"`
+	Classification *DiagClassification `json:"classification,omitempty"`
+	Frames         []DiagFrame         `json:"frames"`
+	Reactions      []DiagReaction      `json:"reactions,omitempty"`
+}
+
+// WiFiProbeDump is the JSON schema returned by diag.captureDump for unknown local Wi-Fi nodes.
+type WiFiProbeDump struct {
+	Schema         string             `json:"schema"`
+	CapturedAt     string             `json:"capturedAt"`
+	Host           string             `json:"host"`
+	ResolvedIP     string             `json:"resolvedIp"`
+	Ports          []DiagPortResult   `json:"ports"`
+	HTTPProbes     []DiagHTTPProbe    `json:"httpProbes"`
+	Classification DiagClassification `json:"classification"`
+	Reactions      []DiagReaction     `json:"reactions,omitempty"`
+	Frames         []DiagFrame        `json:"frames"`
 }
 
 type BleDumpDevice struct {
