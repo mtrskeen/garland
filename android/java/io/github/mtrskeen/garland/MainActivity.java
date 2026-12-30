@@ -335,6 +335,9 @@ public final class MainActivity extends Activity implements NativeCore.MessageLi
         if (core != null && bleBridge != null) {
             core.nativeOnBleAdapterState(bleBridge.adapterState());
         }
+        if (netBridge != null) {
+            netBridge.notifyCurrentState();
+        }
     }
 
     @Override

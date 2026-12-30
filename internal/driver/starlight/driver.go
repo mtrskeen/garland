@@ -18,14 +18,22 @@ import (
 	"github.com/mtrskeen/garland/internal/transport"
 )
 
+const (
+	interFrameDelay  = 40 * time.Millisecond
+	connectNotifyMax = 200 * time.Millisecond
+)
+
 type Driver struct {
-	mu      *sync.Mutex
-	dev     *model.Device
-	advDiag *model.AdvInfoDiag
-	ble     transport.BLEAdapter
-	frames  *transport.FrameLog
-	hooks   driver.Hooks
-	mtu     int
+	mu        *sync.Mutex
+	dev       *model.Device
+	advDiag   *model.AdvInfoDiag
+	ble       transport.BLEAdapter
+	frames    *transport.FrameLog
+	hooks     driver.Hooks
+	mtu       int
+	hwBlanked bool
+	lastHwBri int
+	notifyCh  chan struct{}
 }
 
 func New(dev *model.Device, advDiag *model.AdvInfoDiag, ble transport.BLEAdapter, frames *transport.FrameLog, hooks driver.Hooks) *Driver {
@@ -34,13 +42,46 @@ func New(dev *model.Device, advDiag *model.AdvInfoDiag, ble transport.BLEAdapter
 		mu = &sync.Mutex{}
 	}
 	return &Driver{
-		mu:      mu,
-		dev:     dev,
-		advDiag: advDiag,
-		ble:     ble,
-		frames:  frames,
-		hooks:   hooks,
-		mtu:     23,
+		mu:        mu,
+		dev:       dev,
+		advDiag:   advDiag,
+		ble:       ble,
+		frames:    frames,
+		hooks:     hooks,
+		mtu:       23,
+		lastHwBri: -1,
+		notifyCh:  make(chan struct{}, 1),
+	}
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return nil
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func hwColorOrder(order string) proto.ColorOrder {
+	switch colororder.Normalize(order, false) {
+	case "RBG":
+		return proto.OrderRBG
+	case "GRB":
+		return proto.OrderGRB
+	case "GBR":
+		return proto.OrderGBR
+	case "BRG":
+		return proto.OrderBRG
+	case "BGR":
+		return proto.OrderBGR
+	default:
+		return proto.OrderRGB
 	}
 }
 
@@ -58,23 +99,38 @@ func (d *Driver) Connect(ctx context.Context) error {
 	if sess.MTU > 0 {
 		d.mtu = sess.MTU
 	}
+	d.hwBlanked = false
+	d.lastHwBri = -1
+	savedOrder := d.dev.Config.ColorOrder
 	d.mu.Unlock()
+
+	// Drain any stale notify signal before subscribing.
+	select {
+	case <-d.notifyCh:
+	default:
+	}
 
 	if err := d.ble.Subscribe(ctx, d.dev.ID, proto.ServiceUUID, proto.NotifyCharUUID, d.onNotify); err != nil {
 		return model.AsBridgeError(err, model.ErrGATTDiscoveryFailed)
 	}
 
-	// Required initialization sequence: Handshake 0x50 -> SyncTime 0x0B -> Ready 0x0E -> Hardware RGB 0x02=01.
-	// Fixing controller hardware order to 1:1 RGB ensures software ColorOrder never conflicts with
-	// a stale hardware LUT written by a previous app.
+	// Required initialization sequence:
+	// Handshake (0x50) -> SyncTime (0x0B) -> Hardware ColorOrder (0x02) -> QueryTimers (0x0C) -> Ready (0x0E).
+	// Writing Config.ColorOrder into controller register 0x02 ensures both built-in running
+	// gradient scenes (0x06) and static/streaming colors (0x04/0x09) display true wire colors.
 	if err := d.writeRetry(ctx, proto.Handshake(), "Рукопожатие (0x50)", 2); err != nil {
 		return err
 	}
 	_ = d.writeRetry(ctx, proto.SyncTime(time.Now()), "Синхронизация времени (0x0B)", 2)
-	_ = d.writeFrame(ctx, proto.Ready(), "Сигнал готовности (0x0E)")
-	if ordFrame, err := proto.SetColorOrder(proto.OrderRGB); err == nil {
-		_ = d.writeFrame(ctx, ordFrame, "Аппаратный порядок RGB 1:1 (0x02 01)")
+	if ordFrame, err := proto.SetColorOrder(hwColorOrder(savedOrder)); err == nil {
+		_ = d.writeFrame(ctx, ordFrame, fmt.Sprintf("Аппаратный порядок %s (0x02)", colororder.Normalize(savedOrder, false)))
 	}
+	_ = d.writeRetry(ctx, proto.QueryTimers(), "Запрос состояния/таймеров (0x0C)", 2)
+	_ = d.writeFrame(ctx, proto.Ready(), "Сигнал готовности (0x0E)")
+
+	// Briefly wait for initial 0xFFF4 Notify (brightness 0x05 / speed 0x08 / micSens 0x10)
+	// before reporting ready so UI reflects actual controller brightness when available.
+	_ = waitNotify(ctx, d.notifyCh, connectNotifyMax)
 
 	d.mu.Lock()
 	d.dev.State.Connection = model.ConnReady
@@ -91,9 +147,24 @@ func (d *Driver) Connect(ctx context.Context) error {
 	return nil
 }
 
+func waitNotify(ctx context.Context, ch <-chan struct{}, maxWait time.Duration) error {
+	t := time.NewTimer(maxWait)
+	defer t.Stop()
+	select {
+	case <-ch:
+		return nil
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 func (d *Driver) Disconnect(_ context.Context) error {
 	err := d.ble.Disconnect(d.dev.ID)
 	d.mu.Lock()
+	d.hwBlanked = false
+	d.lastHwBri = -1
 	d.dev.State.Connection = model.ConnDisconnected
 	d.mu.Unlock()
 	if d.hooks.OnConnChanged != nil {
@@ -122,6 +193,35 @@ func (d *Driver) writeRetry(ctx context.Context, frame []byte, note string, atte
 	return err
 }
 
+func (d *Driver) unblankIfNeeded(ctx context.Context) error {
+	d.mu.Lock()
+	wasBlanked := d.hwBlanked
+	bri := d.dev.State.Brightness
+	d.hwBlanked = false
+	d.mu.Unlock()
+
+	if !wasBlanked {
+		return nil
+	}
+	if err := d.writeFrame(ctx, proto.Power(true), "Выход из паузы вспышки (0x01 01)"); err != nil {
+		return err
+	}
+	if err := sleepCtx(ctx, interFrameDelay); err != nil {
+		return err
+	}
+	lvl := uint16(clampInt(bri, 1, 100) * 10)
+	if lvl < proto.MinBrightness {
+		lvl = proto.MinBrightness
+	}
+	if err := d.writeFrame(ctx, proto.Brightness(lvl), fmt.Sprintf("Восстановление яркости %d/1000 (0x05)", lvl)); err != nil {
+		return err
+	}
+	d.mu.Lock()
+	d.lastHwBri = bri
+	d.mu.Unlock()
+	return sleepCtx(ctx, interFrameDelay)
+}
+
 func (d *Driver) onNotify(_ string, data []byte) {
 	if d.frames != nil {
 		d.frames.Record(d.dev.ID, "RX", "FFF4", data, false, "Notify")
@@ -133,7 +233,9 @@ func (d *Driver) onNotify(_ string, data []byte) {
 	d.mu.Lock()
 	changed := false
 	if ev.Brightness != nil {
-		d.dev.State.Brightness = clampInt(int(math.Round(float64(*ev.Brightness)/10.0)), 0, 100)
+		pct := clampInt(int(math.Round(float64(*ev.Brightness)/10.0)), 0, 100)
+		d.dev.State.Brightness = pct
+		d.lastHwBri = pct
 		changed = true
 	}
 	if ev.Speed != nil {
@@ -147,6 +249,12 @@ func (d *Driver) onNotify(_ string, data []byte) {
 	d.dev.State.LastSeenMs = time.Now().UnixMilli()
 	st := d.dev.State.Clone()
 	d.mu.Unlock()
+
+	select {
+	case d.notifyCh <- struct{}{}:
+	default:
+	}
+
 	if changed && d.hooks.OnStateChanged != nil {
 		d.hooks.OnStateChanged(d.dev.ID, st)
 	}
@@ -161,6 +269,7 @@ func (d *Driver) SetPower(ctx context.Context, on bool) error {
 		return err
 	}
 	d.mu.Lock()
+	d.hwBlanked = false
 	d.dev.State.Power = on
 	d.mu.Unlock()
 	return nil
@@ -177,22 +286,22 @@ func (d *Driver) SetBrightness(ctx context.Context, pct int) error {
 	}
 	d.mu.Lock()
 	d.dev.State.Brightness = pct
+	d.lastHwBri = pct
 	d.mu.Unlock()
 	return nil
 }
 
-// SetColor applies perceptual LED gamma correction and permutes logical RGB
-// channels in Go according to the garland's saved colorOrder before encoding 0x04.
+// SetColor applies perceptual LED gamma correction and encodes 0x04.
+// Physical channel ordering is handled in hardware via cmd 0x02 (set on Connect/ApplyConfig)
+// so static colors and built-in running-gradient scenes share one consistent wire order.
 func (d *Driver) SetColor(ctx context.Context, r, g, b byte, _ int) error {
-	d.mu.Lock()
-	order := d.dev.Config.ColorOrder
-	d.mu.Unlock()
-
+	if err := d.unblankIfNeeded(ctx); err != nil {
+		return err
+	}
 	gr, gg, gb := colororder.GammaCorrectRGB(r, g, b)
-	wr, wg, wb := colororder.RemapRGB(order, gr, gg, gb)
-	h, s := proto.RGBToHSV(wr, wg, wb)
-	frame := proto.ColorHSVRGB(h, s, wr, wg, wb)
-	if err := d.writeFrame(ctx, frame, fmt.Sprintf("Цвет HSV+RGB %s (0x04)", colororder.Normalize(order, false))); err != nil {
+	h, s := proto.RGBToHSV(gr, gg, gb)
+	frame := proto.ColorHSVRGB(h, s, gr, gg, gb)
+	if err := d.writeFrame(ctx, frame, "Цвет HSV+RGB (0x04)"); err != nil {
 		return err
 	}
 	d.mu.Lock()
@@ -204,54 +313,144 @@ func (d *Driver) SetColor(ctx context.Context, r, g, b byte, _ int) error {
 	return nil
 }
 
-// StreamSoftColor sends a software-animated RGB color frame without changing ActiveMode.
-func (d *Driver) StreamSoftColor(ctx context.Context, r, g, b byte) error {
+// streamColorInternal drives real-time software scenes (0x04) and phone-mic streaming (0x09).
+// ST17Hxx 0x04/0x09 frames have no V (brightness) field and treat S=0 as 100% pure white!
+// Therefore:
+//   - (0,0,0) blanks via Power(false) (0x01 00) without touching DeviceState.Power;
+//   - dimmed colors preserve full chromaticity (H,S) in 0x04/0x09 and drive brightness envelope via 0x05.
+func (d *Driver) streamColorInternal(ctx context.Context, r, g, b byte, phoneMic bool) error {
+	if r == 0 && g == 0 && b == 0 {
+		d.mu.Lock()
+		alreadyBlanked := d.hwBlanked
+		d.mu.Unlock()
+		if alreadyBlanked {
+			return nil
+		}
+		if err := d.writeFrame(ctx, proto.Power(false), "Пауза вспышки (0x01 00)"); err != nil {
+			return err
+		}
+		d.mu.Lock()
+		d.hwBlanked = true
+		d.mu.Unlock()
+		return nil
+	}
+
+	maxC := max(r, max(g, b))
+	envPct := clampInt(int(math.Round(float64(maxC)*100.0/255.0)), 1, 100)
+	scale := 255.0 / float64(maxC)
+	nr := byte(clampInt(int(math.Round(float64(r)*scale)), 0, 255))
+	ng := byte(clampInt(int(math.Round(float64(g)*scale)), 0, 255))
+	nb := byte(clampInt(int(math.Round(float64(b)*scale)), 0, 255))
+
+	gr, gg, gb := colororder.GammaCorrectRGB(nr, ng, nb)
+	h, s := proto.RGBToHSV(gr, gg, gb)
+
 	d.mu.Lock()
-	order := d.dev.Config.ColorOrder
+	wasBlanked := d.hwBlanked
+	userBri := clampInt(d.dev.State.Brightness, 5, 100)
+	prevHwBri := d.lastHwBri
 	d.mu.Unlock()
 
-	gr, gg, gb := colororder.GammaCorrectRGB(r, g, b)
-	wr, wg, wb := colororder.RemapRGB(order, gr, gg, gb)
-	h, s := proto.RGBToHSV(wr, wg, wb)
-	return d.writeFrame(ctx, proto.ColorHSVRGB(h, s, wr, wg, wb), "Плавная сцена (0x04)")
+	if wasBlanked {
+		if err := d.writeFrame(ctx, proto.Power(true), "Вспышка (0x01 01)"); err != nil {
+			return err
+		}
+		d.mu.Lock()
+		d.hwBlanked = false
+		d.mu.Unlock()
+		if err := sleepCtx(ctx, 35*time.Millisecond); err != nil {
+			return err
+		}
+	}
+
+	var frame []byte
+	var note string
+	if phoneMic {
+		frame = proto.PhoneMicColor(h, s, gr, gg, gb)
+		note = "Светомузыка телефона (0x09)"
+	} else {
+		frame = proto.ColorHSVRGB(h, s, gr, gg, gb)
+		note = "Плавная сцена (0x04)"
+	}
+	if err := d.writeFrame(ctx, frame, note); err != nil {
+		return err
+	}
+
+	targetBri := clampInt(int(math.Round(float64(userBri)*float64(envPct)/100.0)), 1, 100)
+	diff := targetBri - prevHwBri
+	if diff < 0 {
+		diff = -diff
+	}
+	if prevHwBri < 0 || diff >= 5 {
+		if err := sleepCtx(ctx, 35*time.Millisecond); err != nil {
+			return err
+		}
+		lvl := uint16(targetBri * 10)
+		if lvl < proto.MinBrightness {
+			lvl = proto.MinBrightness
+		}
+		if err := d.writeFrame(ctx, proto.Brightness(lvl), fmt.Sprintf("Огибающая яркости %d/1000 (0x05)", lvl)); err != nil {
+			return err
+		}
+		d.mu.Lock()
+		d.lastHwBri = targetBri
+		d.mu.Unlock()
+	}
+	return nil
+}
+
+// StreamSoftColor sends a software-animated RGB color frame without changing ActiveMode.
+func (d *Driver) StreamSoftColor(ctx context.Context, r, g, b byte) error {
+	return d.streamColorInternal(ctx, r, g, b, false)
 }
 
 // PreparePhoneMic switches Star Lighting into phone-microphone streaming mode (0x0F=00).
 func (d *Driver) PreparePhoneMic(ctx context.Context) error {
+	if err := d.unblankIfNeeded(ctx); err != nil {
+		return err
+	}
 	return d.writeFrame(ctx, proto.HardwareMicSource(false), "Микрофон телефона (0x0F 00)")
 }
 
 // StreamPhoneMicColor streams a real-time audio-reactive color frame using cmd 0x09.
 func (d *Driver) StreamPhoneMicColor(ctx context.Context, r, g, b byte) error {
-	d.mu.Lock()
-	order := d.dev.Config.ColorOrder
-	d.mu.Unlock()
-
-	gr, gg, gb := colororder.GammaCorrectRGB(r, g, b)
-	wr, wg, wb := colororder.RemapRGB(order, gr, gg, gb)
-	h, s := proto.RGBToHSV(wr, wg, wb)
-	return d.writeFrame(ctx, proto.PhoneMicColor(h, s, wr, wg, wb), "Светомузыка телефона (0x09)")
+	return d.streamColorInternal(ctx, r, g, b, true)
 }
 
 // SetCCT synthesizes calibrated 6500K..2700K white for 3-wire RGB fairy lights via
-// 0x04 (with ColorOrder) + 0x05 instead of raw 0x13 (whose 360° wraps to cold blue).
+// 0x04 + (when needed, after a 40 ms gap) 0x05 instead of raw 0x13 (whose 360° wraps to cold blue).
 func (d *Driver) SetCCT(ctx context.Context, warmthPct, whiteLevelPct int) error {
+	if err := d.unblankIfNeeded(ctx); err != nil {
+		return err
+	}
 	warmthPct = clampInt(warmthPct, 0, 100)
 	whiteLevelPct = clampInt(whiteLevelPct, 0, 100)
+
 	d.mu.Lock()
-	order := d.dev.Config.ColorOrder
+	wasWhite := d.dev.State.ActiveMode == model.ModeWhiteCCT
+	prevHwBri := d.lastHwBri
 	d.mu.Unlock()
 
 	lr, lg, lb := colororder.WarmthToLinearRGB(warmthPct)
-	wr, wg, wb := colororder.RemapRGB(order, lr, lg, lb)
-	h, s := proto.RGBToHSV(wr, wg, wb)
-	if err := d.writeFrame(ctx, proto.ColorHSVRGB(h, s, wr, wg, wb), fmt.Sprintf("Белый %d%% %s (0x04)", warmthPct, colororder.Normalize(order, false))); err != nil {
+	h, s := proto.RGBToHSV(lr, lg, lb)
+	if err := d.writeFrame(ctx, proto.ColorHSVRGB(h, s, lr, lg, lb), fmt.Sprintf("Белый %d%% (0x04)", warmthPct)); err != nil {
 		return err
 	}
-	if whiteLevelPct > 0 {
+
+	needBri := whiteLevelPct > 0 && (!wasWhite || whiteLevelPct != prevHwBri)
+	if needBri {
+		if err := sleepCtx(ctx, interFrameDelay); err != nil {
+			return err
+		}
 		lvl := uint16(max(proto.MinBrightness, whiteLevelPct*10))
-		_ = d.writeFrame(ctx, proto.Brightness(lvl), fmt.Sprintf("Яркость белого %d/1000 (0x05)", lvl))
+		if err := d.writeFrame(ctx, proto.Brightness(lvl), fmt.Sprintf("Яркость белого %d/1000 (0x05)", lvl)); err != nil {
+			return err
+		}
+		d.mu.Lock()
+		d.lastHwBri = whiteLevelPct
+		d.mu.Unlock()
 	}
+
 	d.mu.Lock()
 	d.dev.State.Power = true
 	d.dev.State.ActiveMode = model.ModeWhiteCCT
@@ -262,6 +461,9 @@ func (d *Driver) SetCCT(ctx context.Context, warmthPct, whiteLevelPct int) error
 }
 
 func (d *Driver) SetScene(ctx context.Context, req driver.SceneReq) error {
+	if err := d.unblankIfNeeded(ctx); err != nil {
+		return err
+	}
 	d.mu.Lock()
 	sc := d.dev.State.Scene
 	d.mu.Unlock()
@@ -312,6 +514,9 @@ func (d *Driver) SetSegments(context.Context, bool, []int) error {
 }
 
 func (d *Driver) SetHardwareMic(ctx context.Context, req driver.MicReq) error {
+	if err := d.unblankIfNeeded(ctx); err != nil {
+		return err
+	}
 	d.mu.Lock()
 	mic := d.dev.State.HardwareMic
 	sc := d.dev.State.Scene
@@ -336,7 +541,7 @@ func (d *Driver) SetHardwareMic(ctx context.Context, req driver.MicReq) error {
 		if err := d.writeFrame(ctx, proto.HardwareMicSource(false), "Выкл аппаратного микрофона (0x0F 00)"); err != nil {
 			return err
 		}
-		if sc.NativeID > 0 {
+		if sc.NativeID > 0 && sc.NativeID < 900 {
 			nid := sc.NativeID
 			return d.SetScene(ctx, driver.SceneReq{NativeID: &nid})
 		}
@@ -393,6 +598,13 @@ func (d *Driver) ApplyConfig(ctx context.Context, patch model.ConfigPatch) error
 	}
 
 	if connected {
+		if patch.ColorOrder != nil {
+			if frame, err := proto.SetColorOrder(hwColorOrder(cfg.ColorOrder)); err == nil {
+				if err := d.writeFrame(ctx, frame, fmt.Sprintf("Аппаратный порядок %s (0x02)", cfg.ColorOrder)); err != nil {
+					return err
+				}
+			}
+		}
 		if patch.LEDCount != nil {
 			frame, err := proto.SetPixelCount(uint16(cfg.LEDCount))
 			if err != nil {
@@ -419,8 +631,16 @@ func (d *Driver) ApplyConfig(ctx context.Context, patch model.ConfigPatch) error
 	return nil
 }
 
-// SendRawChannels drives raw physical RGB channels bypassing software colorOrder permutation.
+// SendRawChannels drives raw physical RGB channels directly by temporarily setting
+// hardware order to 1:1 RGB (0x02 01) before lighting the raw wire channel.
 func (d *Driver) SendRawChannels(ctx context.Context, raw [4]byte) error {
+	if err := d.unblankIfNeeded(ctx); err != nil {
+		return err
+	}
+	if ordFrame, err := proto.SetColorOrder(proto.OrderRGB); err == nil {
+		_ = d.writeFrame(ctx, ordFrame, "Мастер профиля: 1:1 RGB (0x02 01)")
+		_ = sleepCtx(ctx, interFrameDelay)
+	}
 	r, g, b := raw[0], raw[1], raw[2]
 	if raw[3] > 0 && r == 0 && g == 0 && b == 0 {
 		r, g, b = raw[3], raw[3], raw[3]
@@ -430,14 +650,25 @@ func (d *Driver) SendRawChannels(ctx context.Context, raw [4]byte) error {
 }
 
 func (d *Driver) RestoreState(ctx context.Context, saved model.DeviceState) error {
+	d.mu.Lock()
+	savedOrder := d.dev.Config.ColorOrder
+	d.mu.Unlock()
+	if ordFrame, err := proto.SetColorOrder(hwColorOrder(savedOrder)); err == nil {
+		_ = d.writeFrame(ctx, ordFrame, fmt.Sprintf("Восстановление порядка %s (0x02)", colororder.Normalize(savedOrder, false)))
+		_ = sleepCtx(ctx, interFrameDelay)
+	}
 	if !saved.Power {
 		return d.SetPower(ctx, false)
 	}
 	switch saved.ActiveMode {
 	case model.ModeScene:
-		nid := saved.Scene.NativeID
-		spd := saved.Scene.SpeedPct
-		return d.SetScene(ctx, driver.SceneReq{NativeID: &nid, SpeedPct: &spd})
+		if saved.Scene.NativeID > 0 && saved.Scene.NativeID < 900 {
+			nid := saved.Scene.NativeID
+			spd := saved.Scene.SpeedPct
+			return d.SetScene(ctx, driver.SceneReq{NativeID: &nid, SpeedPct: &spd})
+		}
+		_ = d.SetBrightness(ctx, saved.Brightness)
+		return d.SetColor(ctx, saved.Color.R, saved.Color.G, saved.Color.B, 0)
 	case model.ModeWhiteCCT:
 		return d.SetCCT(ctx, saved.CCT.WarmthPct, saved.CCT.WhiteLevelPct)
 	case model.ModeHardwareMic:
@@ -447,6 +678,7 @@ func (d *Driver) RestoreState(ctx context.Context, saved model.DeviceState) erro
 		return d.SetHardwareMic(ctx, driver.MicReq{Enabled: &en, NativeEffectID: &nid, SensitivityPct: &sens})
 	default:
 		_ = d.SetBrightness(ctx, saved.Brightness)
+		_ = sleepCtx(ctx, interFrameDelay)
 		return d.SetColor(ctx, saved.Color.R, saved.Color.G, saved.Color.B, 0)
 	}
 }

@@ -18,6 +18,17 @@ const (
 	stateFileName        = "garland-state.json"
 )
 
+// SavedState persists the last known operational light state of a garland across restarts.
+type SavedState struct {
+	Power       bool                   `json:"power"`
+	ActiveMode  string                 `json:"activeMode"`
+	Brightness  int                    `json:"brightness"`
+	Color       model.RGB              `json:"color"`
+	CCT         model.CCT              `json:"cct"`
+	Scene       model.SceneState       `json:"scene"`
+	HardwareMic model.HardwareMicState `json:"hardwareMic"`
+}
+
 // SavedDevice holds the durable parts of a device persisted across app restarts.
 type SavedDevice struct {
 	ID            string                   `json:"id"`
@@ -30,6 +41,7 @@ type SavedDevice struct {
 	ConfigOptions model.ConfigOptions      `json:"configOptions"`
 	TransportMeta *model.TransportMeta     `json:"transportMeta,omitempty"`
 	Info          *model.WledInfo          `json:"info,omitempty"`
+	LastState     *SavedState              `json:"lastState,omitempty"`
 	BLEVersion    byte                     `json:"bleVersion,omitempty"`
 	ProductID     uint16                   `json:"productId,omitempty"`
 }

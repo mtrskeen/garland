@@ -195,9 +195,18 @@
 
   /* ---------- derived values ---------- */
   function sceneOf(d) {
-    if (!d.catalog) return null;
-    var id = d.state.scene.sceneId;
-    return d.catalog.scenes.filter(function (x) { return x.id === id; })[0] || null;
+    if (!d.catalog || !d.catalog.scenes) return null;
+    var id = d.state.scene.sceneId, nid = d.state.scene.nativeId;
+    return d.catalog.scenes.filter(function (x) {
+      if (x.id === id || (nid && x.nativeId === nid)) return true;
+      return (x.profiles || []).some(function (p) { return p.id === id || (nid && p.nativeId === nid); });
+    })[0] || null;
+  }
+  function sceneProfileOf(d) {
+    var sc = sceneOf(d);
+    if (!sc || !sc.profiles || !sc.profiles.length) return null;
+    var id = d.state.scene.sceneId, nid = d.state.scene.nativeId;
+    return sc.profiles.filter(function (p) { return p.id === id || (nid && p.nativeId === nid); })[0] || sc.profiles[0];
   }
   function micEffectOf(d) {
     var id = d.state.hardwareMic.effectId;
@@ -224,7 +233,12 @@
       var pal = paletteOf(d);
       if (pal && pal.id !== 0) return pal.colors;
     }
-    if (st.activeMode === 'scene') { var sc = sceneOf(d); if (sc) return sc.palette; }
+    if (st.activeMode === 'scene') {
+      var pr = sceneProfileOf(d);
+      if (pr && pr.palette) return pr.palette;
+      var sc = sceneOf(d);
+      if (sc) return sc.palette;
+    }
     return null;
   }
 
@@ -342,7 +356,7 @@
     s: s, subscribe: subscribe, notify: notify, hold: hold, release: release,
     bootstrap: bootstrap, load: load, members: members, initGroupState: initGroupState,
     current: current, go: go, back: back, home: home, onSheetClose: onSheetClose, onScreenLeave: onScreenLeave,
-    sceneOf: sceneOf, micEffectOf: micEffectOf, presetById: presetById, hexToRgb: hexToRgb,
+    sceneOf: sceneOf, sceneProfileOf: sceneProfileOf, micEffectOf: micEffectOf, presetById: presetById, hexToRgb: hexToRgb,
     devicePresetOf: devicePresetOf, paletteOf: paletteOf, isWifi: isWifi, isAp: isAp, apNeedsJoin: apNeedsJoin, transportText: transportText,
     deviceLight: deviceLight, devicePaint: devicePaint, groupLight: groupLight, groupPaint: groupPaint,
     averageLight: averageLight, groupCaps: groupCaps,

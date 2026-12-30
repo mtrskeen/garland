@@ -1,19 +1,27 @@
 package io.github.mtrskeen.garland;
 
+import android.annotation.SuppressLint;
 import android.content.Context;
 import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
+import android.net.RouteInfo;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
+import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.net.wifi.WifiNetworkSpecifier;
 import android.os.Build;
 
 import org.json.JSONObject;
 
+import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -23,9 +31,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Android networking bridge for WLED controllers:
  * - mDNS discovery (_wled._tcp.) via NsdManager + MulticastLock;
- * - 1-tap standalone WLED-AP (4.3.2.1) binding via WifiNetworkSpecifier
- *   without NET_CAPABILITY_INTERNET + ConnectivityManager.bindProcessToNetwork
- *   so traffic to 4.3.2.1 routes cleanly to the garland without dropping LTE/BLE.
+ * - 1-tap standalone WLED-AP binding via WifiNetworkSpecifier without
+ *   NET_CAPABILITY_INTERNET + dynamic IPv4 gateway extraction (supporting
+ *   both 4.3.2.1 and custom AP subnets like 192.168.4.1) and active Wi-Fi fallback.
  */
 public final class WledNetBridge {
     private static final String SERVICE_TYPE = "_wled._tcp.";
@@ -57,6 +65,13 @@ public final class WledNetBridge {
         this.core = core;
     }
 
+    public void notifyCurrentState() {
+        NativeCore c = core;
+        if (c != null) {
+            c.nativeOnLanState(isWifiAvailable() ? "wifi" : "unavailable", "", activeApSsid != null ? activeApSsid : "");
+        }
+    }
+
     public String stateJson() {
         try {
             JSONObject o = new JSONObject();
@@ -71,11 +86,7 @@ public final class WledNetBridge {
 
     private boolean isWifiAvailable() {
         if (apNetwork != null) return true;
-        if (cm == null) return false;
-        Network active = cm.getActiveNetwork();
-        if (active == null) return false;
-        NetworkCapabilities caps = cm.getNetworkCapabilities(active);
-        return caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+        return findWifiNetwork() != null;
     }
 
     public String startMdns() {
@@ -175,16 +186,183 @@ public final class WledNetBridge {
         }
     }
 
+    /**
+     * Extracts deduplicated IPv4 gateway candidates from LinkProperties routes and link
+     * addresses (plus 4.3.2.1 and 192.168.4.1 fallbacks) as a comma-separated list.
+     */
+    private String extractGatewayCandidates(Network net) {
+        Set<String> cands = new LinkedHashSet<>();
+        if (cm != null && net != null) {
+            try {
+                LinkProperties lp = cm.getLinkProperties(net);
+                if (lp != null) {
+                    for (RouteInfo r : lp.getRoutes()) {
+                        InetAddress gw = r.getGateway();
+                        if (gw instanceof Inet4Address && !gw.isAnyLocalAddress() && !gw.isLoopbackAddress()) {
+                            String ip = gw.getHostAddress();
+                            if (ip != null && !ip.isEmpty()) cands.add(ip);
+                        }
+                    }
+                    for (LinkAddress la : lp.getLinkAddresses()) {
+                        InetAddress addr = la.getAddress();
+                        if (addr instanceof Inet4Address && !addr.isLoopbackAddress()) {
+                            byte[] b = addr.getAddress();
+                            if (b != null && b.length == 4) {
+                                cands.add((b[0] & 0xFF) + "." + (b[1] & 0xFF) + "." + (b[2] & 0xFF) + ".1");
+                            }
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        cands.add("4.3.2.1");
+        cands.add("192.168.4.1");
+        StringBuilder sb = new StringBuilder();
+        for (String c : cands) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(c);
+        }
+        return sb.toString();
+    }
+
+    @SuppressLint("MissingPermission")
+    @SuppressWarnings("deprecation")
+    private boolean isAlreadyOnSsid(String wantSsid) {
+        if (wm == null || wantSsid == null || wantSsid.isEmpty()) return false;
+        try {
+            WifiInfo wi = wm.getConnectionInfo();
+            if (wi == null || wi.getSSID() == null) return false;
+            String cur = wi.getSSID().trim();
+            if (cur.startsWith("\"") && cur.endsWith("\"") && cur.length() >= 2) {
+                cur = cur.substring(1, cur.length() - 1);
+            }
+            return cur.equals(wantSsid);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private boolean hasIpv4Link(Network net) {
+        if (cm == null || net == null) return false;
+        try {
+            LinkProperties lp = cm.getLinkProperties(net);
+            if (lp == null) return false;
+            for (LinkAddress la : lp.getLinkAddresses()) {
+                InetAddress addr = la.getAddress();
+                if (addr instanceof Inet4Address && !addr.isLoopbackAddress()) {
+                    return true;
+                }
+            }
+            for (RouteInfo r : lp.getRoutes()) {
+                InetAddress gw = r.getGateway();
+                if (gw instanceof Inet4Address && !gw.isAnyLocalAddress() && !gw.isLoopbackAddress()) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    private void waitForIpv4LinkProperties(Network net, long maxWaitMs) {
+        long deadline = System.currentTimeMillis() + maxWaitMs;
+        while (!hasIpv4Link(net) && System.currentTimeMillis() < deadline) {
+            try {
+                Thread.sleep(150);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    /**
+     * Finds a connected Wi-Fi network even when cellular data is the system default
+     * active network (common on Android when manually joined to an offline WLED-AP).
+     */
+    @SuppressWarnings("deprecation")
+    private Network findWifiNetwork() {
+        if (cm == null) return null;
+        try {
+            Network active = cm.getActiveNetwork();
+            if (active != null) {
+                NetworkCapabilities caps = cm.getNetworkCapabilities(active);
+                if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    return active;
+                }
+            }
+            Network firstWifi = null;
+            for (Network net : cm.getAllNetworks()) {
+                if (net == null) continue;
+                NetworkCapabilities caps = cm.getNetworkCapabilities(net);
+                if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    // Prefer an offline (unvalidated) Wi-Fi network — typical for WLED-AP.
+                    if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                        return net;
+                    }
+                    if (firstWifi == null) {
+                        firstWifi = net;
+                    }
+                }
+            }
+            return firstWifi;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private boolean isOfflineWifiNetwork(Network net) {
+        if (cm == null || net == null) return false;
+        try {
+            NetworkCapabilities caps = cm.getNetworkCapabilities(net);
+            return caps != null
+                && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                && !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private String bindExistingWifiForAp(Network wifiNet, String cleanSsid) {
+        synchronized (apLock) {
+            apNetwork = wifiNet;
+            activeApSsid = cleanSsid;
+            if (cm != null) {
+                try {
+                    cm.bindProcessToNetwork(wifiNet);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        String candidates = extractGatewayCandidates(wifiNet);
+        NativeCore c = core;
+        if (c != null) {
+            c.nativeOnLanState("wifi", "", cleanSsid);
+        }
+        return candidates;
+    }
+
     public String connectAp(String ssid, String passphrase) {
         if (cm == null) {
             return "ERROR:WLED_AP_CONNECT_FAILED:ConnectivityManager unavailable";
         }
+        String cleanSsid = ssid != null && !ssid.trim().isEmpty() ? ssid.trim() : "WLED-AP";
+
+        // Fast path: phone is already connected to this exact Wi-Fi AP via system Wi-Fi.
+        Network existingWifi = findWifiNetwork();
+        if (existingWifi != null && isAlreadyOnSsid(cleanSsid)) {
+            return bindExistingWifiForAp(existingWifi, cleanSsid);
+        }
+
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            if (existingWifi != null) {
+                return bindExistingWifiForAp(existingWifi, cleanSsid);
+            }
             return "ERROR:WLED_AP_CONNECT_FAILED:WifiNetworkSpecifier requires Android 10+";
         }
         disconnectAp();
 
-        String cleanSsid = ssid != null && !ssid.trim().isEmpty() ? ssid.trim() : "WLED-AP";
         WifiNetworkSpecifier.Builder specBuilder = new WifiNetworkSpecifier.Builder().setSsid(cleanSsid);
         if (passphrase != null && !passphrase.isEmpty()) {
             specBuilder.setWpa2Passphrase(passphrase);
@@ -253,19 +431,26 @@ public final class WledNetBridge {
             apCallback = cb;
         }
         try {
-            // Bounded strictly below Go RPC timeout (25s) and UI Bridge timeout (30s).
-            cm.requestNetwork(req, cb, 18000);
+            // Allow enough time for the Android system Wi-Fi specifier picker sheet (28s < 35s RPC).
+            cm.requestNetwork(req, cb, 28000);
         } catch (Exception e) {
             synchronized (apLock) {
                 cancelled.set(true);
                 if (apCallback == cb) apCallback = null;
                 if (apLatch == latch) apLatch = null;
             }
+            Network fallbackWifi = findWifiNetwork();
+            if (fallbackWifi != null) {
+                if (isOfflineWifiNetwork(fallbackWifi)) {
+                    return bindExistingWifiForAp(fallbackWifi, cleanSsid);
+                }
+                return extractGatewayCandidates(fallbackWifi);
+            }
             return "ERROR:WLED_AP_CONNECT_FAILED:" + e.getMessage();
         }
 
         try {
-            latch.await(19, TimeUnit.SECONDS);
+            latch.await(29, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             cancelled.set(true);
@@ -274,22 +459,35 @@ public final class WledNetBridge {
         }
 
         boolean ok;
+        Network joinedNet;
         synchronized (apLock) {
             ok = !cancelled.get() && !unavailable[0] && bound[0] != null && apNetwork != null;
+            joinedNet = bound[0];
             if (!ok) {
                 cancelled.set(true);
             }
         }
         if (!ok) {
             disconnectAp();
+            // Fallback: if the phone is already on a Wi-Fi network (e.g. joined WLED AP manually
+            // while cellular data stayed active), bind if offline and let Go probe gateway candidates.
+            Network fallbackWifi = findWifiNetwork();
+            if (fallbackWifi != null) {
+                if (isOfflineWifiNetwork(fallbackWifi)) {
+                    return bindExistingWifiForAp(fallbackWifi, cleanSsid);
+                }
+                return extractGatewayCandidates(fallbackWifi);
+            }
             return "ERROR:WLED_AP_CONNECT_FAILED:Could not join " + cleanSsid;
         }
 
+        waitForIpv4LinkProperties(joinedNet, 1500);
+        String candidates = extractGatewayCandidates(joinedNet);
         NativeCore c = core;
         if (c != null) {
             c.nativeOnLanState("wifi", "", cleanSsid);
         }
-        return "4.3.2.1";
+        return candidates;
     }
 
     public void disconnectAp() {

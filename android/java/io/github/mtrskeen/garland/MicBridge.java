@@ -124,8 +124,9 @@ public final class MicBridge {
     }
 
     private void captureLoop(AudioRecord rec, int frameSamples) {
+        final double NOISE_FLOOR_RMS = 420.0;
         short[] pcm = new short[frameSamples];
-        double avgEnergy = 120.0;
+        double avgEnergy = 320.0;
         long lastBeatMs = 0;
 
         while (running) {
@@ -145,20 +146,27 @@ public final class MicBridge {
                 sumSq += v * v;
             }
             double rms = Math.sqrt(sumSq / n);
-            // Adaptive moving average for beat onset detection (~110 ms refractory cooldown).
             long now = System.currentTimeMillis();
-            boolean beat = rms > Math.max(900.0, avgEnergy * 1.55) && (now - lastBeatMs) >= 110;
-            if (beat) {
-                lastBeatMs = now;
+
+            int level;
+            boolean beat;
+            if (rms < NOISE_FLOOR_RMS) {
+                // Strict noise gate in quiet rooms so strobe stays completely dark in silence.
+                level = 0;
+                beat = false;
+                avgEnergy = Math.max(220.0, avgEnergy * 0.92 + rms * 0.08);
+            } else {
+                // Adaptive moving average for beat onset detection (~120 ms refractory cooldown).
+                beat = rms > Math.max(1200.0, avgEnergy * 1.65) && (now - lastBeatMs) >= 120;
+                if (beat) {
+                    lastBeatMs = now;
+                }
+                avgEnergy = Math.max(220.0, avgEnergy * 0.88 + rms * 0.12);
+                double adj = rms - NOISE_FLOOR_RMS;
+                level = (int) Math.round(Math.min(1.0, Math.log1p(adj / 260.0) / Math.log1p(8000.0 / 260.0)) * 1000.0);
+                if (level < 0) level = 0;
+                if (level > 1000) level = 1000;
             }
-            avgEnergy = avgEnergy * 0.88 + rms * 0.12;
-            if (avgEnergy < 80.0) {
-                avgEnergy = 80.0;
-            }
-            // Logarithmic perceptual normalization into 0..1000.
-            int level = (int) Math.round(Math.min(1.0, Math.log1p(rms / 240.0) / Math.log1p(8000.0 / 240.0)) * 1000.0);
-            if (level < 0) level = 0;
-            if (level > 1000) level = 1000;
 
             NativeCore c = core;
             if (c != null && running) {

@@ -35,6 +35,7 @@ G.i18n.add('ru', {
   'ctl.catFavorites': 'Избранные',
   'ctl.catHoliday': 'Праздник',
   'ctl.catRainbow': 'Радуга',
+  'ctl.colorProfile': 'Цветовая гамма',
   'ctl.colorWheel': 'Цветовой круг',
   'ctl.connect': 'Подключить',
   'ctl.connecting': 'Подключаемся…',

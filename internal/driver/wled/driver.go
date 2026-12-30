@@ -88,15 +88,27 @@ func wsURLFromHTTP(base string) string {
 	return "ws://" + strings.TrimPrefix(base, "http://") + "/ws"
 }
 
-// ProbeHost checks whether a WLED controller responds at host (or primary+fallback AP IPs).
+// ProbeHost checks whether a WLED controller responds at host (which may be a
+// comma-separated list of AP gateway candidates, plus primary+fallback AP IPs).
 func ProbeHost(ctx context.Context, client *http.Client, host string, isAP bool) (*ProbeResult, error) {
-	candidates := []string{strings.TrimSpace(host)}
-	if isAP {
-		if candidates[0] == "" || candidates[0] == PrimaryAPIP {
-			candidates = []string{PrimaryAPIP, FallbackAPIP}
-		} else if candidates[0] != FallbackAPIP {
-			candidates = append(candidates, FallbackAPIP)
+	seen := make(map[string]bool)
+	var candidates []string
+	addCand := func(c string) {
+		c = strings.TrimSpace(c)
+		if c != "" && !seen[c] {
+			seen[c] = true
+			candidates = append(candidates, c)
 		}
+	}
+	for _, part := range strings.Split(host, ",") {
+		addCand(part)
+	}
+	if isAP {
+		addCand(PrimaryAPIP)
+		addCand(FallbackAPIP)
+	}
+	if len(candidates) == 0 {
+		return nil, model.NewError(model.ErrInvalidParams, "WLED host is empty")
 	}
 
 	var lastErr error

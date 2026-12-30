@@ -449,7 +449,9 @@ func Java_io_github_mtrskeen_garland_NativeCore_nativeHandleRequest(env *C.JNIEn
 	}
 	go func() {
 		timeout := 15 * time.Second
-		if strings.Contains(reqStr, `"wled.connectAp"`) || strings.Contains(reqStr, `"diag.openSession"`) || strings.Contains(reqStr, `"diag.probeHttp"`) {
+		if strings.Contains(reqStr, `"wled.connectAp"`) {
+			timeout = 35 * time.Second
+		} else if strings.Contains(reqStr, `"diag.openSession"`) || strings.Contains(reqStr, `"diag.probeHttp"`) {
 			timeout = 25 * time.Second
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)

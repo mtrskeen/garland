@@ -263,6 +263,21 @@ func buildWLEDDevice(id, name, host, ip string, isAP bool, apSsid string, info *
 
 func deviceFromSaved(sd store.SavedDevice) *model.Device {
 	st := model.DefaultState(sd.TransportMeta)
+	if sd.LastState != nil {
+		ls := sd.LastState
+		st.Power = ls.Power
+		if ls.ActiveMode != "" {
+			st.ActiveMode = ls.ActiveMode
+		}
+		if ls.Brightness >= 0 && ls.Brightness <= 100 {
+			st.Brightness = ls.Brightness
+		}
+		st.Color = ls.Color
+		st.CCT = ls.CCT
+		st.Scene = ls.Scene
+		st.HardwareMic = ls.HardwareMic
+		st.HardwareMic.Enabled = false
+	}
 	if sd.Family == model.FamilyWLED {
 		st.SecondaryColors = []model.RGB{{}, {}}
 		p0 := 0
@@ -320,8 +335,17 @@ func savedFromDevice(d *model.Device, bleVer byte, prodID uint16) store.SavedDev
 		ConfigOptions: d.ConfigOptions,
 		TransportMeta: tm,
 		Info:          info,
-		BLEVersion:    bleVer,
-		ProductID:     prodID,
+		LastState: &store.SavedState{
+			Power:       d.State.Power,
+			ActiveMode:  d.State.ActiveMode,
+			Brightness:  d.State.Brightness,
+			Color:       d.State.Color,
+			CCT:         d.State.CCT,
+			Scene:       d.State.Scene,
+			HardwareMic: d.State.HardwareMic,
+		},
+		BLEVersion: bleVer,
+		ProductID:  prodID,
 	}
 }
 

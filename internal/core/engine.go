@@ -19,7 +19,7 @@ import (
 	"github.com/mtrskeen/garland/internal/transport"
 )
 
-const appVersion = "1.1.0"
+const appVersion = "1.2.0"
 
 // EventFunc receives asynchronous push events emitted by the engine.
 type EventFunc func(event string, payload any)
@@ -65,19 +65,25 @@ type Engine struct {
 	onEvent      EventFunc
 	minWritePace time.Duration
 
-	devices     map[string]*deviceRuntime
-	order       []string
-	groups      map[string]model.Group
-	groupOrder  []string
-	favorites   []model.Favorite
-	presets     []model.CrossPreset
-	discovered  map[string]model.DiscoveredDevice
-	scanEmit    map[string]scanEmitRecord
-	scanCancel  context.CancelFunc
-	activeDiag  *diagSession
-	wifiProbes  map[string]*wifiProbeSession
-	probeDial   ProbeDialFunc
-	probeLookup ProbeLookupFunc
+	devices          map[string]*deviceRuntime
+	order            []string
+	groups           map[string]model.Group
+	groupOrder       []string
+	favorites        []model.Favorite
+	presets          []model.CrossPreset
+	discovered       map[string]model.DiscoveredDevice
+	scanEmit         map[string]scanEmitRecord
+	scanCancel       context.CancelFunc
+	activeDiag       *diagSession
+	wifiProbes       map[string]*wifiProbeSession
+	probeDial        ProbeDialFunc
+	probeLookup      ProbeLookupFunc
+	engineCtx        context.Context
+	engineCancel     context.CancelFunc
+	autoConnWg       sync.WaitGroup
+	autoConnMu       sync.Mutex
+	autoConnInFlight map[string]bool
+	bleConnSem       chan struct{}
 }
 
 // Options configures a new Engine instance.
@@ -113,19 +119,24 @@ func New(opts Options) (*Engine, error) {
 		pace = transport.DefaultMinWriteInterval
 	}
 
+	engineCtx, engineCancel := context.WithCancel(context.Background())
 	e := &Engine{
-		store:        st,
-		ble:          bleAd,
-		net:          netAd,
-		audio:        audioAd,
-		onEvent:      opts.OnEvent,
-		minWritePace: pace,
-		devices:      make(map[string]*deviceRuntime),
-		groups:       make(map[string]model.Group),
-		presets:      model.DefaultCrossPresets(),
-		discovered:   make(map[string]model.DiscoveredDevice),
-		scanEmit:     make(map[string]scanEmitRecord),
-		wifiProbes:   make(map[string]*wifiProbeSession),
+		store:            st,
+		ble:              bleAd,
+		net:              netAd,
+		audio:            audioAd,
+		onEvent:          opts.OnEvent,
+		minWritePace:     pace,
+		devices:          make(map[string]*deviceRuntime),
+		groups:           make(map[string]model.Group),
+		presets:          model.DefaultCrossPresets(),
+		discovered:       make(map[string]model.DiscoveredDevice),
+		scanEmit:         make(map[string]scanEmitRecord),
+		wifiProbes:       make(map[string]*wifiProbeSession),
+		engineCtx:        engineCtx,
+		engineCancel:     engineCancel,
+		autoConnInFlight: make(map[string]bool),
+		bleConnSem:       make(chan struct{}, 2),
 	}
 	e.frames = transport.NewFrameLog(200, func(fr model.DiagFrame) {
 		e.emit("diag.frame", fr)
@@ -162,10 +173,14 @@ func (e *Engine) paceForDevice(dev *model.Device) time.Duration {
 	return transport.DefaultMinWriteInterval
 }
 
-// Close shuts down active scans, diagnostic sessions, WebSocket loops, and per-device command queues.
+// Close shuts down active scans, background auto-connects, diagnostic sessions, WebSocket loops, and per-device command queues.
 func (e *Engine) Close() {
+	if e.engineCancel != nil {
+		e.engineCancel()
+	}
 	_ = e.StopScan()
 	_ = e.CloseDiagSession("")
+	e.autoConnWg.Wait()
 	e.mu.Lock()
 	rts := make([]*deviceRuntime, 0, len(e.devices))
 	for _, rt := range e.devices {
@@ -221,6 +236,8 @@ func (e *Engine) NotifyBLEAdapterState(adapter string) {
 		for _, id := range changed {
 			e.emit("device.connectionChanged", map[string]any{"deviceId": id, "connection": model.ConnDisconnected})
 		}
+	} else {
+		e.AutoConnectSaved("ble")
 	}
 }
 
@@ -232,6 +249,126 @@ func (e *Engine) NotifyLANState(network, ssid, apSsid string) {
 		apPtr = &s
 	}
 	e.emit("lan.networkState", map[string]any{"network": network, "ssid": ssid, "apSsid": apPtr})
+	if network == "wifi" && apSsid == "" {
+		e.AutoConnectSaved("lan")
+	}
+}
+
+// AutoConnectSaved idempotently polls/connects saved disconnected garlands in the background
+// (mode: "all" | "ble" | "lan") without blocking Bootstrap or popping error toasts.
+// Concurrent BLE GATT connects are capped at 2 to prevent Android BLE status 133 storms.
+func (e *Engine) AutoConnectSaved(mode string) {
+	if e.engineCtx == nil || e.engineCtx.Err() != nil {
+		return
+	}
+	bleState := "off"
+	if e.ble != nil {
+		bleState = e.ble.AdapterState()
+	}
+	lanNet, _, _ := "unavailable", "", ""
+	if e.net != nil {
+		lanNet, _, _ = e.net.NetworkState()
+	}
+
+	e.mu.RLock()
+	targets := make([]*deviceRuntime, 0, len(e.order))
+	for _, id := range e.order {
+		if rt := e.devices[id]; rt != nil {
+			targets = append(targets, rt)
+		}
+	}
+	e.mu.RUnlock()
+
+	for _, rt := range targets {
+		rt.mu.Lock()
+		id := rt.dev.ID
+		fam := rt.dev.Family
+		tr := rt.dev.Caps.Transport
+		conn := rt.dev.State.Connection
+		isAP := rt.dev.State.TransportMeta != nil && rt.dev.State.TransportMeta.WledMode == "ap"
+		rt.mu.Unlock()
+
+		if conn == model.ConnReady || conn == model.ConnConnecting {
+			continue
+		}
+		if tr == model.TransportBLE {
+			if mode == "lan" || bleState != "on" {
+				continue
+			}
+		} else if fam == model.FamilyWLED {
+			if mode == "ble" || isAP || lanNet != "wifi" {
+				continue
+			}
+		} else {
+			continue
+		}
+
+		e.autoConnMu.Lock()
+		if e.autoConnInFlight[id] {
+			e.autoConnMu.Unlock()
+			continue
+		}
+		e.autoConnInFlight[id] = true
+		e.autoConnMu.Unlock()
+
+		e.autoConnWg.Add(1)
+		go func(devID string, devRT *deviceRuntime, isBLE bool) {
+			defer e.autoConnWg.Done()
+			defer func() {
+				e.autoConnMu.Lock()
+				delete(e.autoConnInFlight, devID)
+				e.autoConnMu.Unlock()
+			}()
+
+			if isBLE {
+				select {
+				case e.bleConnSem <- struct{}{}:
+					defer func() { <-e.bleConnSem }()
+				case <-e.engineCtx.Done():
+					return
+				}
+			}
+			if e.engineCtx.Err() != nil {
+				return
+			}
+			e.mu.RLock()
+			stillPresent := e.devices[devID] == devRT
+			e.mu.RUnlock()
+			if !stillPresent {
+				return
+			}
+			devRT.mu.Lock()
+			if devRT.dev.State.Connection == model.ConnReady || devRT.dev.State.Connection == model.ConnConnecting {
+				devRT.mu.Unlock()
+				return
+			}
+			devRT.dev.State.Connection = model.ConnConnecting
+			devRT.mu.Unlock()
+
+			e.emit("device.connectionChanged", map[string]any{"deviceId": devID, "connection": model.ConnConnecting})
+			cctx, cancel := context.WithTimeout(e.engineCtx, 12*time.Second)
+			err := devRT.queue.EnqueueOrdered(cctx, func(c context.Context) error {
+				return devRT.drv.Connect(c)
+			})
+			cancel()
+			if err != nil {
+				e.mu.RLock()
+				stillPresent = e.devices[devID] == devRT
+				e.mu.RUnlock()
+				if !stillPresent {
+					return
+				}
+				devRT.mu.Lock()
+				curConn := devRT.dev.State.Connection
+				if curConn == model.ConnConnecting {
+					devRT.dev.State.Connection = model.ConnDisconnected
+					curConn = model.ConnDisconnected
+				}
+				devRT.mu.Unlock()
+				e.emit("device.connectionChanged", map[string]any{"deviceId": devID, "connection": curConn})
+			}
+		}(id, rt, tr == model.TransportBLE)
+	}
 }
 
 // Bootstrap returns the initial state payload for app.getBootstrap.
@@ -268,7 +405,7 @@ func (e *Engine) Bootstrap() model.BootstrapPayload {
 		apPtr = &s
 	}
 
-	return model.BootstrapPayload{
+	payload := model.BootstrapPayload{
 		App:       model.AppInfo{Version: appVersion, Simulator: false},
 		BLE:       model.BLEStatus{Adapter: bleState},
 		LAN:       model.LANStatus{Network: lanNet, SSID: lanSSID, ApSsid: apPtr},
@@ -277,6 +414,10 @@ func (e *Engine) Bootstrap() model.BootstrapPayload {
 		Favorites: favs,
 		Presets:   presets,
 	}
+	if len(devs) > 0 {
+		go e.AutoConnectSaved("all")
+	}
+	return payload
 }
 
 // StartScan runs BLE and mDNS _wled._tcp discovery concurrently.
@@ -800,6 +941,7 @@ func (e *Engine) SetPower(ctx context.Context, deviceID string, on bool) error {
 		return err
 	}
 	e.emitState(rt)
+	_ = e.persistDevices()
 	return nil
 }
 
@@ -817,6 +959,7 @@ func (e *Engine) SetBrightness(ctx context.Context, deviceID string, pct int, co
 	}
 	if commit {
 		e.emitState(rt)
+		_ = e.persistDevices()
 	}
 	return nil
 }
@@ -830,6 +973,20 @@ func (e *Engine) SetColor(ctx context.Context, deviceID string, r, g, b byte, sl
 	if slot > 0 && slot >= rt.dev.Caps.SupportsColorSlots {
 		return model.NewError(model.ErrUnsupportedCap, "color slot not supported")
 	}
+	// If soft custom-color strobe (906) is active, update its color without stopping the strobe!
+	rt.mu.Lock()
+	inSoftStrobe := slot == 0 && rt.dev.State.ActiveMode == model.ModeScene && rt.dev.State.Scene.NativeID == model.SoftSceneStrobe
+	if inSoftStrobe {
+		rt.dev.State.Color = model.RGB{R: r, G: g, B: b}
+	}
+	rt.mu.Unlock()
+	if inSoftStrobe {
+		if commit {
+			e.emitState(rt)
+			_ = e.persistDevices()
+		}
+		return nil
+	}
 	e.stopSoftEffects(rt)
 	key := fmt.Sprintf("color:%d", slot)
 	err = rt.queue.EnqueueCoalesced(ctx, key, commit, func(c context.Context) error {
@@ -840,6 +997,7 @@ func (e *Engine) SetColor(ctx context.Context, deviceID string, r, g, b byte, sl
 	}
 	if commit {
 		e.emitState(rt)
+		_ = e.persistDevices()
 	}
 	return nil
 }
@@ -859,6 +1017,7 @@ func (e *Engine) SetCCT(ctx context.Context, deviceID string, warmthPct, brightn
 	}
 	if commit {
 		e.emitState(rt)
+		_ = e.persistDevices()
 	}
 	return nil
 }
@@ -914,6 +1073,7 @@ func (e *Engine) SetScene(ctx context.Context, deviceID string, req driver.Scene
 		}
 		if cFlag {
 			e.emitState(rt)
+			_ = e.persistDevices()
 		}
 		return nil
 	}
@@ -923,6 +1083,7 @@ func (e *Engine) SetScene(ctx context.Context, deviceID string, req driver.Scene
 		return err
 	}
 	e.emitState(rt)
+	_ = e.persistDevices()
 	return nil
 }
 

@@ -149,7 +149,7 @@ title: "Функциональный состав и доменная модел
 `app.getBootstrap` возвращает `{ app, ble: { adapter }, lan: { network, ssid, apSsid }, devices[], groups[], favorites[], presets[] }`. Каждый элемент `devices[]`:
 - `id`, `name`, `family`, `model`, `subProtocol`;
 - `caps` — `DeviceCapabilities`, `state` — `DeviceState`;
-- `catalog` — `{ scenes: [{ id, nativeId, name, category, palette[] }], mic: [{ id, nativeId, name, supportsColor }], palettes?: [{ id, name, colors[] }], presets?: [{ id, name, palette[] }] }` (`palette`/`colors` — HEX-цвета для превью);
+- `catalog` — `{ scenes: [{ id, nativeId, name, category, palette[], profiles?: [{ id, nativeId, name, palette[] }], supportsColor? }], mic: [{ id, nativeId, name, supportsColor }], palettes?: [{ id, name, colors[] }], presets?: [{ id, name, palette[] }] }` (`palette`/`colors` — HEX-цвета для превью; однотипные по движению сцены сгруппированы в одну карточку с выбором цветовой гаммы `profiles`);
 - `config` — сохранённые настройки (раздел 3.3);
 - `configOptions` — допустимые значения у модели: `colorOrders` (3-буквенные профили `RGB…BGR`; для 4-канальных `RGBW`-лент, определяемых приоритетно по `lightType` или 4-буквенному `colorOrder`, интерфейс и ядро поддерживают все 24 4-буквенные перестановки с `W`), `ledRange` (`[min, max]`), `lightTypes`, `onPowerStates`, `timers`; отсутствующее поле — настройки нет;
 - `info` — только WLED: `{ ver, arch, leds, fps, wifiSignalPct, rssi, uptimeS, freeHeap, mac, segments }`.

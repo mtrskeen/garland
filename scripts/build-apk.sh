@@ -128,8 +128,8 @@ aapt2 link \
   --java "$WORK_DIR/gen" \
   --min-sdk-version 26 \
   --target-sdk-version 35 \
-  --version-code 2 \
-  --version-name "1.1.0" \
+  --version-code 3 \
+  --version-name "1.2.0" \
   -o "$WORK_DIR/unsigned.apk" \
   "$WORK_DIR/res_compiled/res.zip"
 

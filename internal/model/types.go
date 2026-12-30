@@ -237,13 +237,23 @@ type WledInfo struct {
 	Segments      int    `json:"segments"`
 }
 
-// SceneItem represents one entry in a device's scene catalog.
-type SceneItem struct {
+// SceneProfile describes one color/palette variant of a collapsed scene animation.
+type SceneProfile struct {
 	ID       string   `json:"id"`
 	NativeID int      `json:"nativeId"`
 	Name     string   `json:"name"`
-	Category string   `json:"category"` // calm | rainbow | dynamic | holiday
 	Palette  []string `json:"palette"`
+}
+
+// SceneItem represents one entry in a device's scene catalog.
+type SceneItem struct {
+	ID            string         `json:"id"`
+	NativeID      int            `json:"nativeId"`
+	Name          string         `json:"name"`
+	Category      string         `json:"category"` // calm | rainbow | dynamic | holiday
+	Palette       []string       `json:"palette"`
+	Profiles      []SceneProfile `json:"profiles,omitempty"`
+	SupportsColor bool           `json:"supportsColor,omitempty"`
 }
 
 // MicItem represents one controller-side hardware microphone mode.

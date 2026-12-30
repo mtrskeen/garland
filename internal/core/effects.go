@@ -48,9 +48,9 @@ var phoneMicPastelStops = []model.RGB{
 	{R: 255, G: 210, B: 136},
 }
 
-// IsSoftScene reports whether nativeID belongs to the software pastel animation engine.
+// IsSoftScene reports whether nativeID belongs to the software animation engine (901..906).
 func IsSoftScene(nativeID int) bool {
-	return nativeID >= model.SoftSceneSunset && nativeID <= model.SoftSceneCandle
+	return nativeID >= model.SoftSceneSunset && nativeID <= model.SoftSceneStrobe
 }
 
 // IsPhoneMicEffect reports whether nativeEffectID uses phone-microphone audio streaming.
@@ -170,13 +170,25 @@ func (e *Engine) startSoftScene(ctx context.Context, rt *deviceRuntime, req driv
 	rt.mu.Unlock()
 
 	// Send first frame immediately so UI feels instant.
-	first := evalSoftSceneColor(nativeID, 0)
-	_ = e.sendSoftColor(ctx, rt, first.R, first.G, first.B, false)
+	if nativeID == model.SoftSceneStrobe {
+		rt.mu.Lock()
+		c := rt.dev.State.Color
+		rt.mu.Unlock()
+		if c.R == 0 && c.G == 0 && c.B == 0 {
+			c = model.RGB{R: 255, G: 255, B: 255}
+		}
+		_ = e.sendSoftColor(ctx, rt, c.R, c.G, c.B, false)
+	} else {
+		first := evalSoftSceneColor(nativeID, 0)
+		_ = e.sendSoftColor(ctx, rt, first.R, first.G, first.B, false)
+	}
 
 	go func() {
 		ticker := time.NewTicker(softAnimTick)
 		defer ticker.Stop()
 		phase := 0.0
+		strobeLit := true
+		var nextToggle time.Time
 		for {
 			select {
 			case <-animCtx.Done():
@@ -188,6 +200,7 @@ func (e *Engine) startSoftScene(ctx context.Context, rt *deviceRuntime, req driv
 				speed := rt.dev.State.Scene.SpeedPct
 				curID := rt.dev.State.Scene.NativeID
 				fwd := rt.dev.State.Scene.DirectionForward
+				col := rt.dev.State.Color
 				rt.mu.Unlock()
 
 				if !ready || curID != nativeID {
@@ -196,13 +209,38 @@ func (e *Engine) startSoftScene(ctx context.Context, rt *deviceRuntime, req driv
 				if paused {
 					continue
 				}
-				// Speed 1..100 maps to gentle 0.025 .. 0.20 phase step per 90ms tick (~1.8s..14s per color stop).
-				step := 0.025 + 0.175*(float64(clampIntCore(speed, 1, 100))/100.0)
-				if !fwd {
-					step = -step
+				var rgb model.RGB
+				if nativeID == model.SoftSceneStrobe {
+					now := time.Now()
+					// Speed 1..100 maps to half-period 450 ms (slow) .. 90 ms (fast).
+					halfPeriod := time.Duration(450-int(math.Round(3.6*float64(clampIntCore(speed, 1, 100))))) * time.Millisecond
+					if halfPeriod < 90*time.Millisecond {
+						halfPeriod = 90 * time.Millisecond
+					}
+					if nextToggle.IsZero() {
+						nextToggle = now.Add(halfPeriod)
+					}
+					if !now.Before(nextToggle) {
+						strobeLit = !strobeLit
+						nextToggle = now.Add(halfPeriod)
+					}
+					if strobeLit {
+						if col.R == 0 && col.G == 0 && col.B == 0 {
+							col = model.RGB{R: 255, G: 255, B: 255}
+						}
+						rgb = col
+					} else {
+						rgb = model.RGB{R: 0, G: 0, B: 0}
+					}
+				} else {
+					// Speed 1..100 maps to gentle 0.025 .. 0.20 phase step per 90ms tick (~1.8s..14s per color stop).
+					step := 0.025 + 0.175*(float64(clampIntCore(speed, 1, 100))/100.0)
+					if !fwd {
+						step = -step
+					}
+					phase += step
+					rgb = evalSoftSceneColor(nativeID, phase)
 				}
-				phase += step
-				rgb := evalSoftSceneColor(nativeID, phase)
 				tctx, tcancel := context.WithTimeout(animCtx, 300*time.Millisecond)
 				_ = e.sendSoftColor(tctx, rt, rgb.R, rgb.G, rgb.B, false)
 				tcancel()
@@ -211,6 +249,7 @@ func (e *Engine) startSoftScene(ctx context.Context, rt *deviceRuntime, req driv
 	}()
 
 	e.emitState(rt)
+	_ = e.persistDevices()
 	return nil
 }
 
@@ -265,9 +304,19 @@ func (e *Engine) setPhoneMic(ctx context.Context, rt *deviceRuntime, req driver.
 			if rt.dev.State.ActiveMode == model.ModeHardwareMic {
 				rt.dev.State.ActiveMode = model.ModeColor
 			}
+			restoreLight := rt.dev.State.Power && rt.dev.State.Connection == model.ConnReady
+			col := rt.dev.State.Color
 			rt.mu.Unlock()
+			if restoreLight {
+				// Restore static color so a Star Lighting strip blanked between strobe beats
+				// unblanks cleanly via Power(true) + Brightness + Color instead of staying dark.
+				_ = rt.queue.EnqueueOrdered(ctx, func(c context.Context) error {
+					return rt.drv.SetColor(c, col.R, col.G, col.B, 0)
+				})
+			}
 		}
 		e.emitState(rt)
+		_ = e.persistDevices()
 		return nil
 	}
 
@@ -306,6 +355,7 @@ func (e *Engine) setPhoneMic(ctx context.Context, rt *deviceRuntime, req driver.
 	rt.mu.Unlock()
 
 	e.emitState(rt)
+	_ = e.persistDevices()
 	return nil
 }
 
@@ -408,9 +458,9 @@ func (e *Engine) OnPhoneAudioFrame(level int, beat bool) {
 		var out model.RGB
 		switch mic.NativeEffectID {
 		case model.PhoneMicStrobe:
-			// Crisp flash in selected color on beat/peak, dark between beats.
-			if beat || scaled > 0.72 {
-				rt.strobeUntil = now.Add(95 * time.Millisecond)
+			// Crisp flash in selected color on beat/peak, cleanly blanked in silence.
+			if beat || (level > 120 && scaled > 0.78) {
+				rt.strobeUntil = now.Add(110 * time.Millisecond)
 			}
 			if now.Before(rt.strobeUntil) {
 				out = col

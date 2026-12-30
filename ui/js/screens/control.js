@@ -116,21 +116,32 @@
     return out + wheel('dev:' + d.id + ':' + slot, c) + swatchRow(c);
   }
 
-  function paramsCard(d, title) {
-    var caps = d.caps, sc = d.state.scene, rows = '';
-    if (caps.supportsSpeed) rows += UI.slider({ kind: 'speed', arg: d.id, value: sc.speedPct, label: t('common.speed'), thin: true, fill: S.deviceLight(d) });
-    if (caps.supportsIntensity) rows += UI.slider({ kind: 'intensity', arg: d.id, value: sc.intensityPct, label: t('ctl.intensity'), thin: true, fill: S.deviceLight(d) });
-    if (caps.supportsEffectLength) rows += UI.slider({ kind: 'length', arg: d.id, value: sc.lengthPct, label: t('ctl.length'), thin: true, fill: S.deviceLight(d) });
+  function paramsCard(d, sc) {
+    var caps = d.caps, st = d.state, s = st.scene, rows = '';
+    if (sc && sc.profiles && sc.profiles.length > 1) {
+      rows += '<div class="flabel" style="margin:2px 0 8px">' + t('ctl.colorProfile') + '</div>' +
+        chipRow(sc.profiles.map(function (p) {
+          var cols = U.safeColors(p.palette);
+          var sw = cols.length > 1 ? 'conic-gradient(' + cols.concat([cols[0]]).join(',') + ')' : cols[0];
+          return { id: String(p.nativeId), label: p.name, sw: sw };
+        }), String(s.nativeId), 'scene');
+    }
+    if (s.nativeId === 906) {
+      rows += '<div class="flabel" style="margin:10px 0 4px">' + t('ctl.effectColor') + '</div>' + swatchRow(st.color);
+    }
+    if (caps.supportsSpeed) rows += UI.slider({ kind: 'speed', arg: d.id, value: s.speedPct, label: t('common.speed'), thin: true, fill: S.deviceLight(d) });
+    if (caps.supportsIntensity) rows += UI.slider({ kind: 'intensity', arg: d.id, value: s.intensityPct, label: t('ctl.intensity'), thin: true, fill: S.deviceLight(d) });
+    if (caps.supportsEffectLength) rows += UI.slider({ kind: 'length', arg: d.id, value: s.lengthPct, label: t('ctl.length'), thin: true, fill: S.deviceLight(d) });
     var btns = '';
     if (caps.supportsDirection) {
-      btns += '<button class="pbtn' + (sc.directionForward ? ' on' : '') + '" data-act="dir" data-arg="fwd" aria-label="' + t('ctl.dirForward') + '">' + icon('right', 's') + '</button>' +
-        '<button class="pbtn' + (!sc.directionForward ? ' on' : '') + '" data-act="dir" data-arg="rev" aria-label="' + t('ctl.dirReverse') + '">' + icon('left', 's') + '</button>';
+      btns += '<button class="pbtn' + (s.directionForward ? ' on' : '') + '" data-act="dir" data-arg="fwd" aria-label="' + t('ctl.dirForward') + '">' + icon('right', 's') + '</button>' +
+        '<button class="pbtn' + (!s.directionForward ? ' on' : '') + '" data-act="dir" data-arg="rev" aria-label="' + t('ctl.dirReverse') + '">' + icon('left', 's') + '</button>';
     }
-    if (caps.supportsEffectPause) btns += '<button class="pbtn' + (sc.paused ? ' on' : '') + '" data-act="pause" aria-label="' + t('ctl.pause') + '">' + icon(sc.paused ? 'play' : 'pause', 's') + '</button>';
-    if (caps.supportsEffectLoop) btns += '<button class="pbtn' + (sc.loop ? ' on' : '') + '" data-act="loop" aria-label="' + t('ctl.autoCycle') + '">' + icon('loop', 's') + '</button>';
+    if (caps.supportsEffectPause) btns += '<button class="pbtn' + (s.paused ? ' on' : '') + '" data-act="pause" aria-label="' + t('ctl.pause') + '">' + icon(s.paused ? 'play' : 'pause', 's') + '</button>';
+    if (caps.supportsEffectLoop) btns += '<button class="pbtn' + (s.loop ? ' on' : '') + '" data-act="loop" aria-label="' + t('ctl.autoCycle') + '">' + icon('loop', 's') + '</button>';
     if (btns) rows += '<div class="params-row">' + btns + '</div>';
     if (!rows) return '';
-    return '<div class="card params"><div class="params-h"><b>' + esc(title) + '</b></div>' + rows + '</div>';
+    return '<div class="card params"><div class="params-h"><b>' + esc(sc ? sc.name : '') + '</b></div>' + rows + '</div>';
   }
 
   function deviceFavorites(kind, id) {
@@ -156,9 +167,12 @@
     } else {
       var list = d.catalog.scenes.filter(function (x) { return cat === 'all' || x.category === cat; });
       var pal = S.paletteOf(d);
+      var activeSc = st.activeMode === 'scene' ? S.sceneOf(d) : null;
+      var activeProf = activeSc ? S.sceneProfileOf(d) : null;
       out += '<div class="scene-grid">' + list.map(function (x) {
-        var cols = pal && pal.id !== 0 ? pal.colors : x.palette;
-        return sceneCard(String(x.nativeId), x.name, cols, st.activeMode === 'scene' && st.scene.nativeId === x.nativeId, 'scene');
+        var on = activeSc === x;
+        var cols = pal && pal.id !== 0 ? pal.colors : (on && activeProf && activeProf.palette ? activeProf.palette : x.palette);
+        return sceneCard(String(x.nativeId), x.name, cols, on, 'scene');
       }).join('') + '</div>';
     }
     if (caps.supportsPalettes) {
@@ -174,7 +188,7 @@
       })), sel, 'segment');
     }
     var sc = S.sceneOf(d);
-    if (st.activeMode === 'scene' && sc) out += paramsCard(d, sc.name);
+    if (st.activeMode === 'scene' && sc) out += paramsCard(d, sc);
     return out;
   }
 
@@ -327,7 +341,35 @@
   var actions = {
     back: function () { S.back(); },
     tab: function (id) { ui().tab = id; S.notify(); },
-    colorMode: function (m) { ui().colorMode = m; S.notify(); },
+    colorMode: function (m) {
+      ui().colorMode = m;
+      var d = device();
+      if (d && d.state.connection === 'ready') {
+        if (m === 'white') {
+          var w = d.state.cct.warmthPct != null ? d.state.cct.warmthPct : 70;
+          var lvl = d.state.cct.whiteLevelPct || d.state.brightness || 80;
+          d.state.cct.warmthPct = w;
+          d.state.cct.whiteLevelPct = lvl;
+          d.state.activeMode = 'white_cct';
+          d.state.power = true;
+          B.set('device.setCct', { deviceId: d.id, warmthPct: w, brightnessPct: lvl, commit: true });
+        } else if (d.state.activeMode === 'white_cct') {
+          var c = d.state.color || { r: 255, g: 170, b: 90 };
+          d.state.activeMode = 'color';
+          B.set('device.setColor', { deviceId: d.id, r: c.r, g: c.g, b: c.b, commit: true }, 'color|' + d.id + '|0');
+        }
+      } else if (!d) {
+        var gid = groupId(), gs = S.s.groupState[gid];
+        if (gs && m === 'white') {
+          gs.mode = 'white';
+          B.set('group.apply', { groupId: gid, action: 'cct', warmthPct: gs.warmthPct, brightnessPct: gs.brightness, commit: true });
+        } else if (gs && gs.mode === 'white') {
+          gs.mode = 'color';
+          B.set('group.apply', { groupId: gid, action: 'color', r: gs.color.r, g: gs.color.g, b: gs.color.b, commit: true });
+        }
+      }
+      S.notify();
+    },
     slot: function (i) { ui().slot = +i; S.notify(); },
     wledView: function (v) { ui().wledView = v; S.notify(); },
     sceneCat: function (c) { ui().sceneCat = c; S.notify(); },
@@ -368,8 +410,7 @@
     scene: function (nid) {
       var d = device(); nid = +nid;
       d.state.activeMode = 'scene'; d.state.activePresetId = null;
-      var item = d.catalog.scenes.filter(function (x) { return x.nativeId === nid; })[0];
-      d.state.scene.nativeId = nid; d.state.scene.sceneId = item ? item.id : '';
+      d.state.scene.nativeId = nid; d.state.scene.sceneId = 'n' + nid;
       S.notify();
       B.call('device.setScene', { deviceId: d.id, nativeId: nid }).catch(fail);
     },
@@ -467,7 +508,11 @@
     if (d) {
       var slot = d.caps.supportsColorSlots > 1 ? Math.min(ui().slot || 0, d.caps.supportsColorSlots - 1) : 0;
       if (slot) { d.state.secondaryColors[slot - 1] = rgb; }
-      else { d.state.color = rgb; if (!(d.family === 'wled' && d.state.activeMode === 'scene')) { d.state.activeMode = 'color'; d.state.activePresetId = null; } }
+      else {
+        d.state.color = rgb;
+        var keepScene = (d.family === 'wled' && d.state.activeMode === 'scene') || (d.state.activeMode === 'scene' && d.state.scene.nativeId === 906);
+        if (!keepScene) { d.state.activeMode = 'color'; d.state.activePresetId = null; }
+      }
       d.state.power = true;
       B.set('device.setColor', { deviceId: d.id, r: rgb.r, g: rgb.g, b: rgb.b, slot: slot || undefined, commit: commit }, 'color|' + d.id + '|' + slot);
       if (!slot) liveGlow(rgb);

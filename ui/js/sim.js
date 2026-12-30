@@ -67,18 +67,58 @@
     },
     starlight_v1: {
       scenes: [
-        sc(901, 'Пастельный закат', 'calm', ['#ffb899', '#ff9ebb', '#d4a5ff']),
-        sc(902, 'Лавандовый туман', 'calm', ['#b8a9ff', '#d9c2ff', '#9cd3ff']),
-        sc(903, 'Северное сияние (пастель)', 'calm', ['#8ef2d1', '#8cc9ff', '#c7a8ff']),
-        sc(904, 'Цветущая сакура', 'calm', ['#ffc4d6', '#ffe3ec', '#ffb5a7']),
-        sc(905, 'Дыхание тёплой свечи', 'calm', ['#ffcf87', '#ffa85c', '#ffdcb0']),
-        sc(1, 'Семь цветов, плавно', 'calm', P.rainbow), sc(10, 'Дыхание семи цветов', 'calm', P.breath),
-        sc(11, 'Мягкий перелив', 'calm', P.warm), sc(14, 'Тихое сияние', 'calm', P.ocean),
-        sc(45, 'Свет и тень', 'calm', P.gold), sc(2, 'Симфония', 'rainbow', P.rainbow),
-        sc(55, 'Радужная вода', 'rainbow', P.ocean), sc(91, 'Радужный бег', 'rainbow', P.rainbow),
-        sc(4, 'Цветные прыжки', 'dynamic', P.rgb), sc(76, 'Шлейф', 'dynamic', P.candy),
-        sc(7, 'Стробоскоп', 'dynamic', P.stars), sc(35, 'Раскрытие', 'holiday', P.rainbow),
-        sc(70, 'Красно-белый поток', 'holiday', P.xmas), sc(26, 'Цветное мерцание', 'holiday', P.gold)
+        { id: 'n57', nativeId: 57, name: 'Бегущий градиент', category: 'calm', palette: ['#ffb899', '#ff9ebb', '#d4a5ff'], profiles: [
+          { id: 'n57', nativeId: 57, name: 'Пастель', palette: ['#ffb899', '#ff9ebb', '#d4a5ff'] },
+          { id: 'n61', nativeId: 61, name: 'Тёпло-бирюзовый', palette: ['#ffb36b', '#3fd0d4'] },
+          { id: 'n62', nativeId: 62, name: 'Лаванда-океан', palette: ['#b8a9ff', '#9cd3ff'] },
+          { id: 'n55', nativeId: 55, name: 'Радуга', palette: P.rainbow },
+          { id: 'n59', nativeId: 59, name: 'Океан', palette: P.ocean }
+        ] },
+        { id: 'n70', nativeId: 70, name: 'Поток с белым', category: 'holiday', palette: ['#ff4d4d', '#ffffff'], profiles: [
+          { id: 'n70', nativeId: 70, name: 'Красный', palette: ['#ff4d4d', '#ffffff'] },
+          { id: 'n73', nativeId: 73, name: 'Тёплое золото', palette: ['#ffcf6b', '#ffffff'] },
+          { id: 'n71', nativeId: 71, name: 'Изумруд', palette: ['#3dbb6b', '#ffffff'] },
+          { id: 'n72', nativeId: 72, name: 'Океан', palette: ['#2d7ff9', '#ffffff'] },
+          { id: 'n75', nativeId: 75, name: 'Пурпур / Сакура', palette: ['#ffc4d6', '#ffe3ec'] }
+        ] },
+        { id: 'n93', nativeId: 93, name: 'Бегущая строка', category: 'rainbow', palette: ['#8ef2d1', '#8cc9ff', '#c7a8ff'], profiles: [
+          { id: 'n93', nativeId: 93, name: 'Пастель', palette: ['#8ef2d1', '#8cc9ff', '#c7a8ff'] },
+          { id: 'n91', nativeId: 91, name: 'Радуга', palette: P.rainbow },
+          { id: 'n84', nativeId: 84, name: 'Красный', palette: ['#ff4d4d', '#ff8070'] },
+          { id: 'n87', nativeId: 87, name: 'Тёплый', palette: P.warm }
+        ] },
+        { id: 'n76', nativeId: 76, name: 'Комета (шлейф)', category: 'dynamic', palette: P.rainbow, profiles: [
+          { id: 'n76', nativeId: 76, name: 'Радуга', palette: P.rainbow },
+          { id: 'n77', nativeId: 77, name: 'Красный', palette: ['#ff4d4d', '#ff8070'] },
+          { id: 'n80', nativeId: 80, name: 'Тёплый', palette: P.warm },
+          { id: 'n81', nativeId: 81, name: 'Бирюза', palette: P.ocean }
+        ] },
+        { id: 'n37', nativeId: 37, name: 'Раскрытие от центра', category: 'holiday', palette: ['#ffc4d6', '#ffe3ec'], profiles: [
+          { id: 'n37', nativeId: 37, name: 'Пастель', palette: ['#ffc4d6', '#ffe3ec'] },
+          { id: 'n35', nativeId: 35, name: 'Радуга', palette: P.rainbow },
+          { id: 'n38', nativeId: 38, name: 'Красный', palette: ['#ff4d4d', '#ff8070'] }
+        ] },
+        { id: 'n47', nativeId: 47, name: 'Мягкое дыхание', category: 'calm', palette: ['#b8a9ff', '#d9c2ff'], profiles: [
+          { id: 'n47', nativeId: 47, name: 'Пастель', palette: ['#b8a9ff', '#d9c2ff'] },
+          { id: 'n905', nativeId: 905, name: 'Тёплая свеча', palette: ['#ffcf87', '#ffa85c'] },
+          { id: 'n10', nativeId: 10, name: 'Радуга', palette: P.breath }
+        ] },
+        { id: 'n901', nativeId: 901, name: 'Плавный перелив всей ленты', category: 'calm', palette: ['#ffb899', '#ff9ebb', '#d4a5ff'], profiles: [
+          { id: 'n901', nativeId: 901, name: 'Пастельный закат', palette: ['#ffb899', '#ff9ebb', '#d4a5ff'] },
+          { id: 'n902', nativeId: 902, name: 'Лавандовый туман', palette: ['#b8a9ff', '#d9c2ff', '#9cd3ff'] },
+          { id: 'n903', nativeId: 903, name: 'Северное сияние', palette: ['#8ef2d1', '#8cc9ff', '#c7a8ff'] },
+          { id: 'n904', nativeId: 904, name: 'Цветущая сакура', palette: ['#ffc4d6', '#ffe3ec', '#ffb5a7'] }
+        ] },
+        { id: 'n26', nativeId: 26, name: 'Мерцание', category: 'holiday', palette: P.gold, profiles: [
+          { id: 'n26', nativeId: 26, name: 'Золотое', palette: P.gold },
+          { id: 'n27', nativeId: 27, name: 'Разноцветное', palette: P.rgb }
+        ] },
+        { id: 'n906', nativeId: 906, name: 'Стробоскоп', category: 'dynamic', palette: ['#ffffff', '#e2e6ef'], supportsColor: true, profiles: [
+          { id: 'n906', nativeId: 906, name: 'Свой цвет', palette: ['#ffffff', '#e2e6ef'] },
+          { id: 'n7', nativeId: 7, name: '7 цветов', palette: P.stars }
+        ] },
+        sc(2, 'Симфония', 'rainbow', P.rainbow),
+        sc(4, 'Цветные прыжки', 'dynamic', P.rgb)
       ],
       mic: [
         { id: 'm1', nativeId: 1, name: 'Энергия (контроллер)', supportsColor: false },
@@ -148,11 +188,11 @@
 
   /* Cross-brand presets for groups: each maps to the nearest native effect of every family. */
   var PRESETS = [
-    { id: 'p_warm', name: 'Тёплый уют', category: 'calm', palette: P.warm, map: { zengge: 43, banlanx: 0x92, starlight: 45, wled: 2 } },
-    { id: 'p_breath', name: 'Плавное дыхание', category: 'calm', palette: P.breath, map: { zengge: 2, banlanx: 0x62, starlight: 10, wled: 2 } },
+    { id: 'p_warm', name: 'Тёплый уют', category: 'calm', palette: P.warm, map: { zengge: 43, banlanx: 0x92, starlight: 57, wled: 2 } },
+    { id: 'p_breath', name: 'Плавное дыхание', category: 'calm', palette: P.breath, map: { zengge: 2, banlanx: 0x62, starlight: 47, wled: 2 } },
     { id: 'p_stars', name: 'Мерцание звёзд', category: 'calm', palette: P.stars, map: { zengge: 19, banlanx: 0x4E, starlight: 26, wled: 74 } },
-    { id: 'p_rainbow', name: 'Радуга', category: 'rainbow', palette: P.rainbow, map: { zengge: 37, banlanx: 0x01, starlight: 91, wled: 9 } },
-    { id: 'p_wave', name: 'Бегущая волна', category: 'dynamic', palette: P.ocean, map: { zengge: 5, banlanx: 0x32, starlight: 55, wled: 101 } },
+    { id: 'p_rainbow', name: 'Радуга', category: 'rainbow', palette: P.rainbow, map: { zengge: 37, banlanx: 0x01, starlight: 55, wled: 9 } },
+    { id: 'p_wave', name: 'Бегущая волна', category: 'dynamic', palette: P.ocean, map: { zengge: 5, banlanx: 0x32, starlight: 59, wled: 101 } },
     { id: 'p_fire', name: 'Огонь', category: 'dynamic', palette: P.fire, map: { zengge: 3, banlanx: 0x09, starlight: 76, wled: 66 } },
     { id: 'p_party', name: 'Праздничная', category: 'holiday', palette: P.xmas, map: { zengge: 21, banlanx: 0x77, starlight: 70, wled: 44 } },
     { id: 'p_rhythm', name: 'Ритм под музыку', category: 'mic', palette: P.candy, mic: true, map: { zengge: 10, banlanx: 0x07, starlight: 2, wled: 130 } },
@@ -507,7 +547,7 @@
   function bootstrap() {
     var devs = Object.keys(world.devices).map(function (k) { return publicDevice(world.devices[k]); });
     return {
-      app: { version: '0.1.0', simulator: true },
+      app: { version: '1.2.0', simulator: true },
       ble: { adapter: bleState() },
       lan: { network: scenario.lan === 'on' ? 'wifi' : 'unavailable', ssid: scenario.lan === 'on' ? 'Home' : '', apSsid: joinedSsid() },
       devices: devs,
@@ -535,8 +575,18 @@
     if (dev.state.connection !== 'ready') throw err('DEVICE_DISCONNECTED', 'Гирлянда не подключена');
   }
 
+  function findScene(dev, nativeId) {
+    var list = dev.catalog.scenes || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].nativeId === nativeId) return { id: list[i].id, nativeId: nativeId };
+      var ps = list[i].profiles || [];
+      for (var j = 0; j < ps.length; j++) if (ps[j].nativeId === nativeId) return { id: ps[j].id, nativeId: nativeId };
+    }
+    return null;
+  }
+
   function applyScene(dev, nativeId, extra) {
-    var item = dev.catalog.scenes.filter(function (s) { return s.nativeId === nativeId; })[0];
+    var item = findScene(dev, nativeId);
     if (!item) throw err('UNSUPPORTED_CAPABILITY', 'Нет такой сцены');
     var s = dev.state;
     s.activeMode = 'scene'; s.power = true; s.activePresetId = null;
@@ -587,7 +637,8 @@
           s.secondaryColors[slot - 1] = { r: p.r, g: p.g, b: p.b };
         } else {
           s.color = { r: p.r, g: p.g, b: p.b };
-          if (s.activeMode !== 'scene' || dev.family !== 'wled') { s.activeMode = 'color'; s.activePresetId = null; }
+          var keepScene = (s.activeMode === 'scene' && (dev.family === 'wled' || s.scene.nativeId === 906));
+          if (!keepScene) { s.activeMode = 'color'; s.activePresetId = null; }
         }
         s.power = true; s.hardwareMic.enabled = s.activeMode === 'hardware_mic' && s.hardwareMic.enabled;
         tx(dev, 'color', { r: p.r, g: p.g, b: p.b, slot: slot, brightness: s.brightness });

@@ -35,7 +35,7 @@
   /* UI-side coalescing window; the native queue additionally honours each device's minWriteIntervalMs. */
   var COALESCE_MS = 50;
   var TIMEOUT_MS = 10000;
-  var METHOD_TIMEOUTS = { 'wled.connectAp': 30000, 'diag.openSession': 25000, 'diag.probeHttp': 15000 };
+  var METHOD_TIMEOUTS = { 'wled.connectAp': 35000, 'diag.openSession': 25000, 'diag.probeHttp': 15000 };
 
   var transport = null;
   var nativeTransport = null;

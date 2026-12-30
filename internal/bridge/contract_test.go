@@ -346,18 +346,22 @@ func TestEndToEndAllFourDriversWizardGroupsAndPersistence(t *testing.T) {
 		t.Fatalf("expected Zengge Symphony hardware mic to use MicSourceDeviceHW (0x27)")
 	}
 
-	// --- Test Star Lighting software colorOrder permutation (BRG) & brightness 3..1000 ---
-	mustRPC(t, disp, "device.setConfig", map[string]any{"deviceId": "02:00:57:00:00:03", "colorOrder": "BRG", "ledCount": 120})
+	// --- Test Star Lighting hardware colorOrder (0x02 BRG) & brightness 3..1000 ---
 	slDev.ClearWrites()
+	mustRPC(t, disp, "device.setConfig", map[string]any{"deviceId": "02:00:57:00:00:03", "colorOrder": "BRG", "ledCount": 120})
 	mustRPC(t, disp, "device.setColor", map[string]any{"deviceId": "02:00:57:00:00:03", "r": 255, "g": 0, "b": 0, "commit": true})
 	mustRPC(t, disp, "device.setBrightness", map[string]any{"deviceId": "02:00:57:00:00:03", "pct": 50, "commit": true})
 	mustRPC(t, disp, "device.setHardwareMic", map[string]any{"deviceId": "02:00:57:00:00:03", "enabled": true, "nativeEffectId": 2, "sensitivityPct": 75})
 
-	var sawSlBrgRed, sawSlBri500, sawSlMic bool
+	ordBrg, _ := slproto.SetColorOrder(slproto.OrderBRG)
+	var sawSlBrgOrder, sawSlRed04, sawSlBri500, sawSlMic bool
 	for _, w := range slDev.Writes() {
-		// BRG red = wire (B=0, R=255, G=0) at bytes [9..11] of 0xBC 04 06 ... 55
-		if len(w.Data) == 13 && w.Data[1] == 0x04 && w.Data[9] == 0 && w.Data[10] == 255 && w.Data[11] == 0 {
-			sawSlBrgRed = true
+		if bytes.Equal(w.Data, ordBrg) {
+			sawSlBrgOrder = true
+		}
+		// With hardware 0x02 BRG set on controller, 0x04 carries logical red (255,0,0) directly.
+		if len(w.Data) == 13 && w.Data[1] == 0x04 && w.Data[9] == 255 && w.Data[10] == 0 && w.Data[11] == 0 {
+			sawSlRed04 = true
 		}
 		if bytes.Equal(w.Data, slproto.Brightness(500)) {
 			sawSlBri500 = true
@@ -366,8 +370,8 @@ func TestEndToEndAllFourDriversWizardGroupsAndPersistence(t *testing.T) {
 			sawSlMic = true
 		}
 	}
-	if !sawSlBrgRed || !sawSlBri500 || !sawSlMic {
-		t.Fatalf("Star Lighting writes missing: brgRed=%v bri500=%v hwMic=%v", sawSlBrgRed, sawSlBri500, sawSlMic)
+	if !sawSlBrgOrder || !sawSlRed04 || !sawSlBri500 || !sawSlMic {
+		t.Fatalf("Star Lighting writes missing: brgOrder=%v red04=%v bri500=%v hwMic=%v", sawSlBrgOrder, sawSlRed04, sawSlBri500, sawSlMic)
 	}
 
 	// --- Test Interactive Color Profile Wizard (device.probeRawChannel) ---
@@ -844,34 +848,50 @@ func TestFieldFixesPermissionsThrottleCalibrationPastelAndPhoneMic(t *testing.T)
 		t.Fatalf("expected rapid Star Lighting advertisements to throttle to 1 scan.discovered, got %d", gotDisc)
 	}
 
-	// 3. Star Lighting Connect fixes hardware color order to 1:1 RGB (0x02 01), applies gamma on SetColor,
-	// and synthesizes calibrated 2700K white via 0x04+0x05 instead of raw 0x13.
+	// 3. Star Lighting Connect writes saved ColorOrder to hardware 0x02, queries 0x0C, applies gamma
+	// on SetColor (without double-remapping), and synthesizes calibrated 2700K white via 0x04+0x05.
 	mustRPC(t, disp, "device.add", map[string]any{"address": slMAC})
 	ordRGB, _ := slproto.SetColorOrder(slproto.OrderRGB)
-	var sawOrderRGB bool
+	var sawOrderRGB, sawQuery0C bool
 	for _, w := range slDev.Writes() {
 		if bytes.Equal(w.Data, ordRGB) {
 			sawOrderRGB = true
 		}
-	}
-	if !sawOrderRGB {
-		t.Fatal("Star Lighting Connect must reset controller hardware color order to 0x02 01 (RGB)")
-	}
-
-	mustRPC(t, disp, "device.setConfig", map[string]any{"deviceId": slMAC, "colorOrder": "GRB"})
-	slDev.ClearWrites()
-	mustRPC(t, disp, "device.setColor", map[string]any{"deviceId": slMAC, "r": 255, "g": 138, "b": 61, "commit": true})
-	var sawGammaGrb bool
-	for _, w := range slDev.Writes() {
-		// Gamma(255,138,61) = (255,52,6) -> GRB wire = (52, 255, 6)
-		if len(w.Data) == 13 && w.Data[1] == 0x04 && w.Data[9] == 52 && w.Data[10] == 255 && w.Data[11] == 6 {
-			sawGammaGrb = true
+		if bytes.Equal(w.Data, slproto.QueryTimers()) {
+			sawQuery0C = true
 		}
 	}
-	if !sawGammaGrb {
-		t.Fatalf("expected gamma-corrected GRB (52,255,6) on Star Lighting, got writes=%+v", slDev.Writes())
+	if !sawOrderRGB || !sawQuery0C {
+		t.Fatalf("Star Lighting Connect must write 0x02 order and query 0x0C: order=%v q0C=%v", sawOrderRGB, sawQuery0C)
 	}
 
+	slDev.ClearWrites()
+	mustRPC(t, disp, "device.setConfig", map[string]any{"deviceId": slMAC, "colorOrder": "GRB"})
+	ordGRB, _ := slproto.SetColorOrder(slproto.OrderGRB)
+	var sawHwGrb bool
+	for _, w := range slDev.Writes() {
+		if bytes.Equal(w.Data, ordGRB) {
+			sawHwGrb = true
+		}
+	}
+	if !sawHwGrb {
+		t.Fatalf("Star Lighting ApplyConfig(GRB) must write hardware order 0x02 03 (GRB)")
+	}
+
+	slDev.ClearWrites()
+	mustRPC(t, disp, "device.setColor", map[string]any{"deviceId": slMAC, "r": 255, "g": 138, "b": 61, "commit": true})
+	var sawGammaRGB bool
+	for _, w := range slDev.Writes() {
+		// Gamma(255,138,61) = (255,52,6); controller hardware 0x02 handles GRB permutation.
+		if len(w.Data) == 13 && w.Data[1] == 0x04 && w.Data[9] == 255 && w.Data[10] == 52 && w.Data[11] == 6 {
+			sawGammaRGB = true
+		}
+	}
+	if !sawGammaRGB {
+		t.Fatalf("expected gamma-corrected (255,52,6) on Star Lighting, got writes=%+v", slDev.Writes())
+	}
+
+	// First entry into White mode sends 0x04 (calibrated 2700K) + 0x05 (brightness 800).
 	slDev.ClearWrites()
 	mustRPC(t, disp, "device.setCct", map[string]any{"deviceId": slMAC, "warmthPct": 100, "brightnessPct": 80, "commit": true})
 	var sawWarm04, sawBri800, sawBad13 bool
@@ -879,8 +899,7 @@ func TestFieldFixesPermissionsThrottleCalibrationPastelAndPhoneMic(t *testing.T)
 		if len(w.Data) >= 2 && w.Data[1] == 0x13 {
 			sawBad13 = true
 		}
-		// Warmth 100% linear (255,105,12) -> GRB wire (105,255,12)
-		if len(w.Data) == 13 && w.Data[1] == 0x04 && w.Data[9] == 105 && w.Data[10] == 255 && w.Data[11] == 12 {
+		if len(w.Data) == 13 && w.Data[1] == 0x04 && w.Data[9] == 255 && w.Data[10] == 105 && w.Data[11] == 12 {
 			sawWarm04 = true
 		}
 		if bytes.Equal(w.Data, slproto.Brightness(800)) {
@@ -888,7 +907,14 @@ func TestFieldFixesPermissionsThrottleCalibrationPastelAndPhoneMic(t *testing.T)
 		}
 	}
 	if sawBad13 || !sawWarm04 || !sawBri800 {
-		t.Fatalf("Star Lighting SetCCT(100,80) expected 0x04(105,255,12)+0x05(800) without 0x13, got warm=%v bri=%v bad13=%v", sawWarm04, sawBri800, sawBad13)
+		t.Fatalf("Star Lighting SetCCT(100,80) expected 0x04(255,105,12)+0x05(800) without 0x13, got warm=%v bri=%v bad13=%v", sawWarm04, sawBri800, sawBad13)
+	}
+
+	// Moving ONLY the Warmth slider while already in White mode sends ONLY 0x04 (no extra 0x05).
+	slDev.ClearWrites()
+	mustRPC(t, disp, "device.setCct", map[string]any{"deviceId": slMAC, "warmthPct": 50, "brightnessPct": 80, "commit": true})
+	if len(slDev.Writes()) != 1 || slDev.Writes()[0].Data[1] != 0x04 {
+		t.Fatalf("warmth-only SetCCT update must send single 0x04 frame without redundant 0x05, got %d writes", len(slDev.Writes()))
 	}
 
 	// 4. Software pastel animation (901) streams 0x04 frames and stops cleanly on SetPower(false).
@@ -906,7 +932,8 @@ func TestFieldFixesPermissionsThrottleCalibrationPastelAndPhoneMic(t *testing.T)
 		t.Fatalf("expected >=2 streamed 0x04 frames from software pastel scene, got %d", animWrites)
 	}
 
-	// 5. Phone-mic strobe (951): pending permission -> OnMicPermissionResult(true) -> 0x0F 00 + 0x09 strobe flash & blackout -> audio.Stop on exit.
+	// 5. Phone-mic strobe (951): pending permission -> OnMicPermissionResult(true) -> 0x0F 00 + 0x09 strobe flash
+	//    + Power(false) blackout (NEVER 0x09 with S=0 white!) -> audio.Stop on exit.
 	mustRPC(t, disp, "device.setPower", map[string]any{"deviceId": slMAC, "on": true})
 	audioMu.Lock()
 	audioPermErr = true
@@ -928,28 +955,46 @@ func TestFieldFixesPermissionsThrottleCalibrationPastelAndPhoneMic(t *testing.T)
 	audioMu.Unlock()
 	eng.OnMicPermissionResult(true)
 	eng.OnPhoneAudioFrame(900, true)
-	time.Sleep(120 * time.Millisecond)
-	eng.OnPhoneAudioFrame(40, false)
-	time.Sleep(30 * time.Millisecond)
+	time.Sleep(140 * time.Millisecond)
+	eng.OnPhoneAudioFrame(0, false)
+	time.Sleep(40 * time.Millisecond)
 
-	var sawPhoneSrc, sawStrobeOn, sawStrobeOff bool
+	var sawPhoneSrc, sawStrobeOn, sawBlankPowerOff, sawWhiteZero09 bool
 	for _, w := range slDev.Writes() {
 		if bytes.Equal(w.Data, slproto.HardwareMicSource(false)) {
 			sawPhoneSrc = true
 		}
-		// GRB green (0,255,0) -> wire (255,0,0) in cmd 0x09
-		if len(w.Data) == 13 && w.Data[1] == 0x09 && w.Data[9] == 255 && w.Data[10] == 0 && w.Data[11] == 0 {
+		// True green (0,255,0) in cmd 0x09 (hardware 0x02 handles GRB)
+		if len(w.Data) == 13 && w.Data[1] == 0x09 && w.Data[9] == 0 && w.Data[10] == 255 && w.Data[11] == 0 {
 			sawStrobeOn = true
 		}
+		if bytes.Equal(w.Data, slproto.Power(false)) {
+			sawBlankPowerOff = true
+		}
+		// ST17Hxx treats 0x09 with (0,0,0) / S=0 as 100% pure white — must NEVER be sent!
 		if len(w.Data) == 13 && w.Data[1] == 0x09 && w.Data[9] == 0 && w.Data[10] == 0 && w.Data[11] == 0 {
-			sawStrobeOff = true
+			sawWhiteZero09 = true
 		}
 	}
-	if !sawPhoneSrc || !sawStrobeOn || !sawStrobeOff {
-		t.Fatalf("expected 0x0F 00 + 0x09 strobe flash & blackout, got src=%v on=%v off=%v", sawPhoneSrc, sawStrobeOn, sawStrobeOff)
+	if !sawPhoneSrc || !sawStrobeOn || !sawBlankPowerOff || sawWhiteZero09 {
+		t.Fatalf("expected 0x0F 00 + 0x09 green flash + Power(false) blackout without 0x09(0,0,0), got src=%v on=%v blankOff=%v badWhite09=%v",
+			sawPhoneSrc, sawStrobeOn, sawBlankPowerOff, sawWhiteZero09)
 	}
 
+	slDev.ClearWrites()
 	mustRPC(t, disp, "device.setHardwareMic", map[string]any{"deviceId": slMAC, "enabled": false})
+	var sawUnblankPowerOn, sawRestoreColor04 bool
+	for _, w := range slDev.Writes() {
+		if bytes.Equal(w.Data, slproto.Power(true)) {
+			sawUnblankPowerOn = true
+		}
+		if len(w.Data) == 13 && w.Data[1] == 0x04 {
+			sawRestoreColor04 = true
+		}
+	}
+	if !sawUnblankPowerOn || !sawRestoreColor04 {
+		t.Fatalf("exiting blanked phone-mic strobe must unblank via Power(true)+0x04, got powerOn=%v color04=%v", sawUnblankPowerOn, sawRestoreColor04)
+	}
 	audioMu.Lock()
 	stops := audioStops
 	startsBeforeTweak := audioStarts
@@ -1032,5 +1077,125 @@ func TestFieldFixesPermissionsThrottleCalibrationPastelAndPhoneMic(t *testing.T)
 	audioMu.Unlock()
 	if stopsAfterB <= stopsBeforeB {
 		t.Fatalf("expected audio.Stop() after device B exits phone-mic (stale pending on A must be cleared): before=%d after=%d", stopsBeforeB, stopsAfterB)
+	}
+}
+
+func TestV120AutoConnectLastStateMultiGatewayAPAndCollapsedProfiles(t *testing.T) {
+	dataDir := t.TempDir()
+	ble := transport.NewVirtualBLEAdapter()
+	wledSrv := startTestWLEDServer(t)
+	defer wledSrv.Close()
+	wledHost := strings.TrimPrefix(wledSrv.URL, "http://")
+
+	// Star Lighting that replies to 0x0C/0x0E with brightness Notify 420/1000 (42%).
+	slMAC := "02:00:57:00:00:77"
+	slDev := &transport.VirtualBLEDevice{
+		ScanEvent: transport.BLEScanEvent{
+			MAC:        slMAC,
+			Name:       "SL-Auto",
+			RSSI:       -59,
+			ScanRecord: []byte{0x02, 0x01, 0x06, 0x06, 0xFF, 0x15, 0x35, 0x01, 0x02, 0x07},
+		},
+		MTU: 64,
+		Services: []model.GattService{{
+			UUID: slproto.ServiceUUID,
+			Chars: []model.GattChar{
+				{UUID: slproto.WriteCharUUID, Props: []string{"W", "WNR"}},
+				{UUID: slproto.NotifyCharUUID, Props: []string{"N"}, Desc: []string{"2902"}},
+			},
+		}},
+		OnWrite: func(_ *transport.VirtualBLEDevice, _, _ string, data []byte, emit func(string, []byte)) {
+			if len(data) >= 2 && data[1] == 0x0C {
+				// Emit brightness 420/1000 (42%) notify on 0xFFF4.
+				emit(slproto.NotifyCharUUID, []byte{0xBC, 0x05, 0x06, 0x01, 0xA4, 0x00, 0x00, 0x00, 0x00, 0x55})
+			}
+		},
+	}
+	ble.AddDevice(slDev)
+
+	// Custom AP gateway candidate list ("192.168.4.1,4.3.2.1") where WLED responds on second candidate (mocked as wledHost).
+	netAd := transport.NewDefaultNetAdapter()
+	netAd.OnConnectAP = func(_ context.Context, ssid, pass string) (string, error) {
+		if ssid != "Wled-bedroom" || pass != "custompass123" {
+			return "", model.NewError(model.ErrWLEDAPConnectFailed, "unexpected ssid/pass")
+		}
+		return "192.0.2.1," + wledHost, nil
+	}
+
+	eng, err := core.New(core.Options{DataDir: dataDir, BLE: ble, Net: netAd, MinWriteInterval: 10 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("core.New: %v", err)
+	}
+	disp := bridge.New(eng, nil)
+
+	// 1. Add Star Lighting, verify connect readback sets brightness=42% (not default 70%) and catalog has collapsed Profiles.
+	mustRPC(t, disp, "discovery.startScan", map[string]any{"includeUnknown": false})
+	mustRPC(t, disp, "discovery.stopScan", nil)
+	devData := mustRPC(t, disp, "device.add", map[string]any{"address": slMAC})
+	st := devData["state"].(map[string]any)
+	if int(st["brightness"].(float64)) != 42 {
+		t.Fatalf("expected Starlight Connect 0x0C notify readback brightness=42, got %v", st["brightness"])
+	}
+	cat := devData["catalog"].(map[string]any)
+	scenes := cat["scenes"].([]any)
+	var sawGradientProfiles, sawFlowProfiles bool
+	for _, item := range scenes {
+		m := item.(map[string]any)
+		if m["name"] == "Бегущий градиент" && len(m["profiles"].([]any)) >= 5 {
+			sawGradientProfiles = true
+		}
+		if m["name"] == "Поток с белым" && len(m["profiles"].([]any)) >= 6 {
+			sawFlowProfiles = true
+		}
+	}
+	if !sawGradientProfiles || !sawFlowProfiles {
+		t.Fatalf("expected collapsed Starlight scenes with color profiles: grad=%v flow=%v", sawGradientProfiles, sawFlowProfiles)
+	}
+
+	// Set brightness to 33% and persist; test custom WLED-AP with comma-separated gateway candidates.
+	mustRPC(t, disp, "device.setBrightness", map[string]any{"deviceId": slMAC, "pct": 33, "commit": true})
+	apRes := mustRPC(t, disp, "wled.connectAp", map[string]any{
+		"ssid":       "Wled-bedroom",
+		"passphrase": "custompass123",
+		"add":        true,
+	})
+	if apRes["added"] != true {
+		t.Fatalf("expected custom WLED-AP with multi-gateway candidate list to succeed, got %+v", apRes)
+	}
+
+	// 2. Restart engine: verify LastState restores brightness=33% (not 70%) and Bootstrap() auto-connects saved BLE device!
+	eng.Close()
+	slDev.OnWrite = nil // disable notify so brightness must come from LastState
+	if slDev.IsConnected() {
+		t.Fatal("expected BLE device disconnected after Close")
+	}
+
+	eng2, err := core.New(core.Options{DataDir: dataDir, BLE: ble, Net: netAd, MinWriteInterval: 10 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("core.New reload: %v", err)
+	}
+	defer eng2.Close()
+
+	boot := eng2.Bootstrap()
+	var restoredBri int
+	for _, d := range boot.Devices {
+		if d.ID == slMAC {
+			restoredBri = d.State.Brightness
+		}
+	}
+	if restoredBri != 33 {
+		t.Fatalf("expected LastState brightness=33 restored on restart, got %d", restoredBri)
+	}
+
+	// Wait briefly for background AutoConnectSaved triggered by Bootstrap().
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if slDev.IsConnected() {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !slDev.IsConnected() {
+		t.Fatal("expected Bootstrap() to auto-connect saved BLE garland in background")
 	}
 }
