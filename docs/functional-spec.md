@@ -208,7 +208,7 @@ title: "Функциональный состав и доменная модел
 - `diag.frame` — `{ ts, deviceId, dir: TX | RX, char, hex, json?, note }`; поток активен, пока открыт экран диагностики
 
 ### Стандартные коды ошибок
-`BLE_ADAPTER_OFF`, `BLE_PERMISSIONS_DENIED`, `LAN_UNAVAILABLE`, `WLED_HOST_UNREACHABLE`, `WLED_AP_CONNECT_FAILED`, `DEVICE_NOT_FOUND`, `DEVICE_DISCONNECTED`, `DEVICE_BUSY_SINGLE_CONN`, `GATT_DISCOVERY_FAILED`, `GATT_WRITE_FAILED`, `GATT_TIMEOUT`, `UNSUPPORTED_CAPABILITY`, `INVALID_PARAMS`.
+`BLE_ADAPTER_OFF`, `BLE_PERMISSIONS_DENIED`, `MIC_PERMISSION_DENIED`, `LAN_UNAVAILABLE`, `WLED_HOST_UNREACHABLE`, `WLED_AP_CONNECT_FAILED`, `DEVICE_NOT_FOUND`, `DEVICE_DISCONNECTED`, `DEVICE_BUSY_SINGLE_CONN`, `GATT_DISCOVERY_FAILED`, `GATT_WRITE_FAILED`, `GATT_TIMEOUT`, `UNSUPPORTED_CAPABILITY`, `INVALID_PARAMS`.
 
 ### Вызовы интерфейса со стороны Android
 Страница экспортирует `window.GarlandUI`: `back()` — системная кнопка «Назад» (возвращает `false`, когда приложение нужно закрыть), `setTheme("dark" | "light")`, `setLocale(tag)` — язык интерфейса (при отсутствии словаря остаётся русский), `setInsets(top, bottom)` — высоты системных панелей в CSS-пикселях для edge-to-edge WebView (Android 12–15: статус-бар и полоса жестов не перекрывают шапку, листы и нижние кнопки).

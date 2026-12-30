@@ -85,3 +85,30 @@ func TestWLEDCodeRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestGammaAndWarmthCalibration(t *testing.T) {
+	// Pure primaries and 0/255 endpoints stay unchanged.
+	if r, g, b := GammaCorrectRGB(255, 0, 255); r != 255 || g != 0 || b != 255 {
+		t.Fatalf("GammaCorrectRGB(255,0,255) = (%d,%d,%d)", r, g, b)
+	}
+	// Warm orange #ff8a3d -> rich linear orange ~(255, 52, 6) without blue/pink washout.
+	r, g, b := GammaCorrectRGB(255, 138, 61)
+	if r != 255 || g != 52 || b != 6 {
+		t.Fatalf("GammaCorrectRGB(255,138,61) = (%d,%d,%d), want (255,52,6)", r, g, b)
+	}
+	// Warm white #ffb56b -> ~(255, 105, 27).
+	r, g, b = GammaCorrectRGB(255, 181, 107)
+	if r != 255 || g != 105 || b != 27 {
+		t.Fatalf("GammaCorrectRGB(255,181,107) = (%d,%d,%d), want (255,105,27)", r, g, b)
+	}
+	// Calibrated 6500K .. 4200K .. 2700K white anchors (no 360-degree wraparound at warmth=100).
+	if wr, wg, wb := WarmthToLinearRGB(0); wr != 235 || wg != 242 || wb != 255 {
+		t.Fatalf("WarmthToLinearRGB(0) = (%d,%d,%d)", wr, wg, wb)
+	}
+	if wr, wg, wb := WarmthToLinearRGB(50); wr != 255 || wg != 175 || wb != 85 {
+		t.Fatalf("WarmthToLinearRGB(50) = (%d,%d,%d)", wr, wg, wb)
+	}
+	if wr, wg, wb := WarmthToLinearRGB(100); wr != 255 || wg != 105 || wb != 12 {
+		t.Fatalf("WarmthToLinearRGB(100) = (%d,%d,%d)", wr, wg, wb)
+	}
+}

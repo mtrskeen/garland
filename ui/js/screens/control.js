@@ -179,6 +179,11 @@
   }
 
   function micHead(d) {
+    var m = d.state.hardwareMic || {};
+    if (m.nativeEffectId >= 950) {
+      return '<div class="card mic-head">' + icon('mic') + '<div><b>' + t('ctl.micPhoneTitle') + '</b>' +
+        '<span>' + t('ctl.micPhoneText') + '</span></div></div>';
+    }
     var wled = d.family === 'wled';
     return '<div class="card mic-head">' + icon('mic') + '<div><b>' + (wled ? t('ctl.micWled') : t('ctl.micBuiltIn')) + '</b>' +
       '<span>' + (wled ? t('ctl.micAutonomousWled') : t('ctl.micAutonomous')) + '</span></div></div>';
@@ -207,10 +212,12 @@
           return { id: String(p.id), label: p.name, sw: 'conic-gradient(' + sc.concat([sc[0]]).join(',') + ')' };
         }), String(st.paletteId), 'palette');
       } else {
-        var curHex = m.primaryColor;
-        out += '<div class="section-h mt-5"><h3>' + t('ctl.effectColor') + '</h3></div><div class="swatches chips" style="justify-content:space-between">' +
+        var curColor = m.primaryColor || { r: 255, g: 95, b: 87 };
+        out += '<div class="section-h mt-5"><h3>' + t('ctl.effectColor') + '</h3></div>' +
+          wheel('mic:' + d.id, curColor) +
+          '<div class="swatches chips" style="justify-content:space-between">' +
           SWATCHES.slice(0, 7).map(function (h) {
-            var c = S.hexToRgb(h), sel = curHex && c.r === curHex.r && c.g === curHex.g && c.b === curHex.b;
+            var c = S.hexToRgb(h), sel = curColor && c.r === curColor.r && c.g === curColor.g && c.b === curColor.b;
             return '<button class="swatch' + (sel ? ' on' : '') + '" style="background:' + h + '" data-act="micColor" data-arg="' + h + '" aria-label="' + t('common.colorHex', { hex: h }) + '"></button>';
           }).join('') + '</div>';
       }
@@ -473,7 +480,20 @@
     }
   }
 
-  UI.onWheel(function (arg, rgb, commit) { applyColor(rgb, commit); if (commit) S.notify(); });
+  UI.onWheel(function (arg, rgb, commit) {
+    if (String(arg || '').indexOf('mic:') === 0) {
+      var d = device();
+      if (d) {
+        d.state.hardwareMic.primaryColor = rgb;
+        B.set('device.setHardwareMic', { deviceId: d.id, primaryColor: rgb, commit: commit }, 'miccol|' + d.id);
+        liveGlow(rgb);
+        if (commit) S.notify();
+      }
+      return;
+    }
+    applyColor(rgb, commit);
+    if (commit) S.notify();
+  });
 
   UI.onSlider('bright', function (arg, v, commit) {
     var d = device();

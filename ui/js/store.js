@@ -15,7 +15,7 @@
     stack: [{ screen: 'home' }],
     dir: 'fwd',
     ui: { tab: 'color', colorMode: 'rgb', sceneCat: 'all', othersOpen: false },
-    scan: { found: [], scanning: false, error: null, adding: {}, query: '', hideWeak: false, hideUnnamed: false },
+    scan: { found: [], seen: {}, scanning: false, error: null, adding: {}, query: '', hideWeak: false, hideUnnamed: false },
     diag: { deviceId: null, mode: 'ble', session: null, http: null, frames: [], paused: false, dump: null, busy: false, error: null, selSvc: '', selChr: '', hex: '', probeBusy: false, reactOpen: false, reactKind: 'turned_on', reactNote: '' },
     sheet: null,
     customSwatches: [],
@@ -78,9 +78,14 @@
   }
 
   B.on('ble.adapterState', function (p) {
+    var prev = s.adapter;
     s.adapter = p.adapter;
     if (p.scanning === false) s.scan.scanning = false;
     if (p.adapter !== 'on') s.order.forEach(function (id) { var d = s.devices[id]; if (d.caps.transport !== 'wifi_lan') d.state.connection = 'disconnected'; });
+    if (prev !== 'on' && p.adapter === 'on' && current().screen === 'scan' && G.screens && G.screens.scan) {
+      G.screens.scan.start();
+      return;
+    }
     notify();
   });
   B.on('lan.networkState', function (p) {
@@ -119,10 +124,23 @@
     notify();
   });
   B.on('scan.discovered', function (p) {
-    var list = s.scan.found, i;
-    for (i = 0; i < list.length; i++) if (list[i].address === p.address) { list[i] = p; notify(); return; }
-    list.push(p);
-    list.sort(function (a, b) { return b.rssi - a.rssi; });
+    var list = s.scan.found, i, prev = null;
+    for (i = 0; i < list.length; i++) if (list[i].address === p.address) { prev = list[i]; break; }
+    if (prev) {
+      var sameMeta = prev.name === p.name && prev.family === p.family && prev.compatible === p.compatible &&
+        prev.model === p.model && prev.hint === p.hint && prev.companyId === p.companyId;
+      list[i] = p;
+      if (sameMeta && current().screen === 'scan' && G.screens && G.screens.scan && G.screens.scan.patchRssi) {
+        G.screens.scan.patchRssi(p);
+        return;
+      }
+    } else {
+      if (!s.scan.seen) s.scan.seen = {};
+      s.scan.seen[p.address] = Date.now();
+      list.push(p);
+      list.sort(function (a, b) { return b.rssi - a.rssi; });
+    }
+    if (current().screen === 'scan' && G.screens && G.screens.scan && G.screens.scan.patchLists && G.screens.scan.patchLists()) return;
     notify();
   });
   B.on('group.partialFailure', function (p) { s.partial[p.groupId] = p.failed; notify(); });

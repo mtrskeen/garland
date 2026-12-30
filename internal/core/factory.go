@@ -129,7 +129,7 @@ func buildDeviceFromDiscovered(d model.DiscoveredDevice) *model.Device {
 			SupportsSpeed:         true,
 			SupportsDirection:     true,
 			SupportsHardwareMic:   true,
-			SupportsMicColor:      false,
+			SupportsMicColor:      true,
 			SupportsMicBrightness: true,
 			SupportsStateReadback: false,
 			MinWriteIntervalMs:    50,
@@ -276,13 +276,18 @@ func deviceFromSaved(sd store.SavedDevice) *model.Device {
 			Items: []model.SegmentItem{{ID: 0, Name: "Сегмент 1", Start: 0, Stop: leds, Selected: true}},
 		}
 	}
+	// Upgrade saved devices cleanly when new capabilities (e.g. phone-mic color modes) are added.
+	caps := sd.Caps
+	if sd.Family == model.FamilyStarlight {
+		caps.SupportsMicColor = true
+	}
 	return &model.Device{
 		ID:            sd.ID,
 		Name:          sd.Name,
 		Family:        sd.Family,
 		Model:         sd.Model,
 		SubProtocol:   sd.SubProtocol,
-		Caps:          sd.Caps,
+		Caps:          caps,
 		State:         st,
 		Catalog:       model.CatalogForSubProtocol(sd.SubProtocol),
 		Config:        sd.Config,

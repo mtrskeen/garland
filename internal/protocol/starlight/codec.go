@@ -130,6 +130,25 @@ func ColorHSVRGB(hueDeg uint16, satPermille uint16, r, g, b byte) []byte {
 	}
 }
 
+// PhoneMicColor builds the 13-byte phone-microphone streaming color frame (cmd 0x09),
+// used after HardwareMicSource(false) (0x0F=00) for real-time audio-reactive color effects.
+func PhoneMicColor(hueDeg uint16, satPermille uint16, r, g, b byte) []byte {
+	if hueDeg > 360 {
+		hueDeg = 360
+	}
+	if satPermille > 1000 {
+		satPermille = 1000
+	}
+	return []byte{
+		FrameHeader, 0x09, 0x06,
+		byte(hueDeg >> 8), byte(hueDeg & 0xFF),
+		byte(satPermille >> 8), byte(satPermille & 0xFF),
+		0x00, 0x00,
+		r, g, b,
+		FrameTail,
+	}
+}
+
 // Brightness builds cmd 0x05 with the official app's lower clamp at 3 (range 3..1000).
 func Brightness(level uint16) []byte {
 	if level < MinBrightness {

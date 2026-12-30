@@ -387,29 +387,35 @@ func (d *Driver) SetBrightness(ctx context.Context, pct int) error {
 func (d *Driver) SetColor(ctx context.Context, r, g, b byte, _ int) error {
 	d.mu.Lock()
 	bri := pctTo255(d.dev.State.Brightness)
+	hasW := colororder.IsRGBW(d.dev.Config.ColorOrder) || strings.Contains(strings.ToUpper(d.dev.Config.LightType), "W") || strings.Contains(strings.ToUpper(d.dev.Config.LightType), "CCT")
 	d.mu.Unlock()
+
+	gr, gg, gb := r, g, b
+	if !hasW {
+		gr, gg, gb = colororder.GammaCorrectRGB(r, g, b)
+	}
 
 	var err error
 	switch d.dev.SubProtocol {
 	case "banlanx_gen1":
 		if err = d.writeFrame(ctx, proto.Gen1Effect(0x00, 0x19), "Режим Solid Gen 1"); err == nil {
-			err = d.writeFrame(ctx, proto.Gen1RGB(0x00, r, g, b), "Цвет RGB Gen 1")
+			err = d.writeFrame(ctx, proto.Gen1RGB(0x00, gr, gg, gb), "Цвет RGB Gen 1")
 		}
 	case "banlanx_gen1b":
 		if err = d.writeFrame(ctx, proto.Gen1bEffect(0xFF, 0x19), "Режим Solid Gen 1b"); err == nil {
-			err = d.writeFrame(ctx, proto.Gen1bRGB(0xFF, r, g, b), "Цвет RGB Gen 1b")
+			err = d.writeFrame(ctx, proto.Gen1bRGB(0xFF, gr, gg, gb), "Цвет RGB Gen 1b")
 		}
 	case "banlanx_gen3":
 		if err = d.writeFrame(ctx, proto.Gen3Effect(0x63), "Режим Solid Gen 3"); err == nil {
-			err = d.writeFrame(ctx, proto.Gen3RGB(r, g, b, bri), "Цвет RGB Gen 3")
+			err = d.writeFrame(ctx, proto.Gen3RGB(gr, gg, gb, bri), "Цвет RGB Gen 3")
 		}
 	case "banlanx_gen4":
 		if err = d.writeFrame(ctx, proto.Gen4ModeEffect(proto.Gen4ModeStaticColor, 0x01), "Режим Static Color (0x53 01)"); err == nil {
-			err = d.writeFrame(ctx, proto.Gen4StaticRGB(r, g, b, bri), "Цвет RGB (0x52)")
+			err = d.writeFrame(ctx, proto.Gen4StaticRGB(gr, gg, gb, bri), "Цвет RGB (0x52)")
 		}
 	default:
 		if err = d.writeFrame(ctx, proto.Gen2Effect(0xBE), "Режим Solid (0x63 BE)"); err == nil {
-			err = d.writeFrame(ctx, proto.Gen2RGB(r, g, b, bri), "Цвет RGB (0x69)")
+			err = d.writeFrame(ctx, proto.Gen2RGB(gr, gg, gb, bri), "Цвет RGB (0x69)")
 		}
 	}
 	if err != nil {
@@ -422,6 +428,50 @@ func (d *Driver) SetColor(ctx context.Context, r, g, b byte, _ int) error {
 	d.dev.State.HardwareMic.Enabled = false
 	d.mu.Unlock()
 	return nil
+}
+
+// StreamSoftColor sends a single RGB frame for software animations without changing ActiveMode.
+func (d *Driver) StreamSoftColor(ctx context.Context, r, g, b byte) error {
+	d.mu.Lock()
+	bri := pctTo255(d.dev.State.Brightness)
+	hasW := colororder.IsRGBW(d.dev.Config.ColorOrder) || strings.Contains(strings.ToUpper(d.dev.Config.LightType), "W") || strings.Contains(strings.ToUpper(d.dev.Config.LightType), "CCT")
+	d.mu.Unlock()
+
+	gr, gg, gb := r, g, b
+	if !hasW {
+		gr, gg, gb = colororder.GammaCorrectRGB(r, g, b)
+	}
+	switch d.dev.SubProtocol {
+	case "banlanx_gen1":
+		return d.writeFrame(ctx, proto.Gen1RGB(0x00, gr, gg, gb), "Плавная сцена")
+	case "banlanx_gen1b":
+		return d.writeFrame(ctx, proto.Gen1bRGB(0xFF, gr, gg, gb), "Плавная сцена")
+	case "banlanx_gen3":
+		return d.writeFrame(ctx, proto.Gen3RGB(gr, gg, gb, bri), "Плавная сцена")
+	case "banlanx_gen4":
+		return d.writeFrame(ctx, proto.Gen4StaticRGB(gr, gg, gb, bri), "Плавная сцена")
+	default:
+		return d.writeFrame(ctx, proto.Gen2RGB(gr, gg, gb, bri), "Плавная сцена")
+	}
+}
+
+func (d *Driver) PreparePhoneMic(ctx context.Context) error {
+	switch d.dev.SubProtocol {
+	case "banlanx_gen1":
+		return d.writeFrame(ctx, proto.Gen1Effect(0x00, 0x19), "Режим светомузыки телефона")
+	case "banlanx_gen1b":
+		return d.writeFrame(ctx, proto.Gen1bEffect(0xFF, 0x19), "Режим светомузыки телефона")
+	case "banlanx_gen3":
+		return d.writeFrame(ctx, proto.Gen3Effect(0x63), "Режим светомузыки телефона")
+	case "banlanx_gen4":
+		return d.writeFrame(ctx, proto.Gen4ModeEffect(proto.Gen4ModeStaticColor, 0x01), "Режим светомузыки телефона")
+	default:
+		return d.writeFrame(ctx, proto.Gen2Effect(0xBE), "Режим светомузыки телефона")
+	}
+}
+
+func (d *Driver) StreamPhoneMicColor(ctx context.Context, r, g, b byte) error {
+	return d.StreamSoftColor(ctx, r, g, b)
 }
 
 func (d *Driver) SetCCT(ctx context.Context, warmthPct, whiteLevelPct int) error {

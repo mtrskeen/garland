@@ -386,12 +386,15 @@ func (d *Driver) SetColor(ctx context.Context, r, g, b byte, _ int) error {
 	// Unified/Symphony (bleVer >= 5) use dedicated hardware brightness (0x3B 0x01);
 	// do not software-scale RGB on those models to avoid double-dimming.
 	sr, sg, sb := r, g, b
+	if !colororder.IsRGBW(order) {
+		sr, sg, sb = colororder.GammaCorrectRGB(r, g, b)
+	}
 	hasHwBrightness := !legacy && (sub == "zengge_unified" || sub == "zengge_symphony" || bleVer >= 5)
 	if !hasHwBrightness {
 		scale := float64(clampInt(pct, 1, 100)) / 100.0
-		sr = byte(math.Round(float64(r) * scale))
-		sg = byte(math.Round(float64(g) * scale))
-		sb = byte(math.Round(float64(b) * scale))
+		sr = byte(math.Round(float64(sr) * scale))
+		sg = byte(math.Round(float64(sg) * scale))
+		sb = byte(math.Round(float64(sb) * scale))
 	}
 	wr, wg, wb := colororder.RemapRGB(order, sr, sg, sb)
 
@@ -419,6 +422,44 @@ func (d *Driver) SetColor(ctx context.Context, r, g, b byte, _ int) error {
 	d.dev.State.HardwareMic.Enabled = false
 	d.mu.Unlock()
 	return nil
+}
+
+// StreamSoftColor streams a software animation RGB color without changing ActiveMode.
+func (d *Driver) StreamSoftColor(ctx context.Context, r, g, b byte) error {
+	d.mu.Lock()
+	legacy := d.legacy
+	sub := d.dev.SubProtocol
+	bleVer := d.bleVer
+	order := d.dev.Config.ColorOrder
+	pct := d.dev.State.Brightness
+	d.mu.Unlock()
+
+	sr, sg, sb := r, g, b
+	if !colororder.IsRGBW(order) {
+		sr, sg, sb = colororder.GammaCorrectRGB(r, g, b)
+	}
+	hasHwBrightness := !legacy && (sub == "zengge_unified" || sub == "zengge_symphony" || bleVer >= 5)
+	if !hasHwBrightness {
+		scale := float64(clampInt(pct, 1, 100)) / 100.0
+		sr = byte(math.Round(float64(sr) * scale))
+		sg = byte(math.Round(float64(sg) * scale))
+		sb = byte(math.Round(float64(sb) * scale))
+	}
+	wr, wg, wb := colororder.RemapRGB(order, sr, sg, sb)
+	if legacy {
+		return d.writePayload(ctx, proto.CmdNoResponse, proto.LegacyRGB(wr, wg, wb), "Плавная сцена")
+	}
+	if colororder.IsRGBW(order) {
+		raw := colororder.RemapRGBW(order, sr, sg, sb, 0)
+		return d.writePayload(ctx, proto.CmdNoResponse, proto.RGBW(raw[0], raw[1], raw[2], raw[3]), "Плавная сцена")
+	}
+	return d.writePayload(ctx, proto.CmdNoResponse, proto.RGB(wr, wg, wb), "Плавная сцена")
+}
+
+func (d *Driver) PreparePhoneMic(context.Context) error { return nil }
+
+func (d *Driver) StreamPhoneMicColor(ctx context.Context, r, g, b byte) error {
+	return d.StreamSoftColor(ctx, r, g, b)
 }
 
 func (d *Driver) SetCCT(ctx context.Context, warmthPct, whiteLevelPct int) error {

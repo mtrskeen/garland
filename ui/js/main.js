@@ -4,7 +4,7 @@
   var U = G.util, S = G.store, B = G.bridge, UI = G.ui, t = G.i18n.t;
   var root = document.documentElement;
   var app, sheetWrap, sheetEl, glowEl;
-  var lastKey = '', lastPanel = '';
+  var lastKey = '', lastPanel = '', lastSheetKey = '', sheetDeferred = false;
 
   /* ---------- theme ---------- */
   var THEME_KEY = 'garland.theme';
@@ -55,33 +55,48 @@
 
     var ae = document.activeElement;
     var focus = ae && ae.id && ae.tagName === 'INPUT' ? { id: ae.id, v: ae.value, a: ae.selectionStart, b: ae.selectionEnd } : null;
+    var editingScan = !navigated && c.screen === 'scan' && ae && ae.tagName === 'INPUT' && app.contains(ae);
 
-    var saved = navigated ? [] : keepScroll(app);
-    app.innerHTML = scr.render(s);
-    var screenEl = app.firstElementChild;
-    if (navigated && screenEl) screenEl.classList.add('anim');
-    var panel = app.querySelector('.panel');
-    var panelKey = key + '|' + (panel ? panel.getAttribute('data-panel') : '');
-    if (panel && panelKey !== lastPanel && !navigated) panel.classList.add('anim');
-    lastPanel = panelKey;
-    if (!navigated) restoreScroll(app, saved);
+    if (editingScan && G.screens.scan && G.screens.scan.patchLists && G.screens.scan.patchLists()) {
+      /* Preserve active form inputs on scan screen without rebuilding innerHTML. */
+    } else {
+      var saved = navigated ? [] : keepScroll(app);
+      app.innerHTML = scr.render(s);
+      var screenEl = app.firstElementChild;
+      if (navigated && screenEl) screenEl.classList.add('anim');
+      var panel = app.querySelector('.panel');
+      var panelKey = key + '|' + (panel ? panel.getAttribute('data-panel') : '');
+      if (panel && panelKey !== lastPanel && !navigated) panel.classList.add('anim');
+      lastPanel = panelKey;
+      if (!navigated) restoreScroll(app, saved);
+    }
 
     var sheetHtml = G.screens.sheet.render(s);
+    var sheetKey = s.sheet ? (s.sheet.kind + '|' + (s.sheet.id || '')) : '';
     if (sheetHtml) {
-      var sSaved = keepScroll(sheetEl), top = sheetEl.scrollTop;
-      sheetEl.innerHTML = sheetHtml;
-      restoreScroll(sheetEl, sSaved);
-      sheetEl.scrollTop = top;
-      sheetWrap.classList.add('open');
-      sheetWrap.setAttribute('aria-hidden', 'false');
+      var editingSheet = sheetKey === lastSheetKey && sheetWrap.classList.contains('open') && ae && ae.tagName === 'INPUT' && sheetEl.contains(ae);
+      if (editingSheet) {
+        sheetDeferred = true;
+      } else {
+        sheetDeferred = false;
+        var sSaved = keepScroll(sheetEl), top = sheetEl.scrollTop;
+        sheetEl.innerHTML = sheetHtml;
+        restoreScroll(sheetEl, sSaved);
+        sheetEl.scrollTop = top;
+        sheetWrap.classList.add('open');
+        sheetWrap.setAttribute('aria-hidden', 'false');
+        lastSheetKey = sheetKey;
+      }
     } else if (sheetWrap.classList.contains('open')) {
       sheetWrap.classList.remove('open');
       sheetWrap.setAttribute('aria-hidden', 'true');
+      lastSheetKey = '';
+      sheetDeferred = false;
     }
 
-    if (focus) {
+    if (focus && !editingScan) {
       var el = document.getElementById(focus.id);
-      if (el) { el.value = focus.v; el.focus(); try { el.setSelectionRange(focus.a, focus.b); } catch (e) { /* not a text input */ } }
+      if (el && el !== document.activeElement) { el.value = focus.v; el.focus(); try { el.setSelectionRange(focus.a, focus.b); } catch (e) { /* not a text input */ } }
     }
 
     fixWheels();
@@ -141,9 +156,25 @@
         if (btn) btn.disabled = !(el.value.trim() && S.s.sheet.draft.members.length);
       }
       var inp = el.getAttribute('data-input');
-      if (inp === 'scanQuery') { S.s.scan.query = el.value; S.notify(); }
+      if (inp === 'scanQuery') {
+        S.s.scan.query = el.value;
+        if (!(G.screens.scan && G.screens.scan.patchLists && G.screens.scan.patchLists())) S.notify();
+      }
+      else if (inp === 'apSsidNew') { S.s.scan.ap = S.s.scan.ap || {}; S.s.scan.ap.ssid = el.value; }
+      else if (inp === 'apPass') { S.s.scan.ap = S.s.scan.ap || {}; S.s.scan.ap.pass = el.value; }
+      else if (inp === 'wledHost') { S.s.scan.manual = S.s.scan.manual || {}; S.s.scan.manual.host = el.value; }
+      else if (inp === 'sheetDraft' && S.s.sheet && el.id) {
+        S.s.sheet.draftVals = S.s.sheet.draftVals || {};
+        S.s.sheet.draftVals[el.id] = el.value;
+      }
       else if (inp === 'diagHex') { S.s.diag.hex = el.value; }
       else if (inp === 'diagReactNote') { S.s.diag.reactNote = el.value; }
+    });
+    document.addEventListener('focusout', function (e) {
+      if (sheetDeferred && e.target && e.target.tagName === 'INPUT' && sheetEl.contains(e.target)) {
+        sheetDeferred = false;
+        setTimeout(function () { S.notify(); }, 0);
+      }
     });
     sheetWrap.querySelector('.sheet-scrim').addEventListener('click', function () { S.back(); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') S.back(); });
@@ -155,11 +186,15 @@
   function resetRuntimeState() {
     S.s.sheet = null;
     S.s.stack = [{ screen: 'home' }];
-    S.s.scan = { found: [], scanning: false, error: null, adding: {}, query: '', hideWeak: false, hideUnnamed: false };
+    S.s.scan = { found: [], seen: {}, scanning: false, error: null, adding: {}, query: '', hideWeak: false, hideUnnamed: false };
     S.s.diag = { deviceId: null, mode: 'ble', session: null, http: null, frames: [], paused: false, dump: null, busy: false, error: null, selSvc: '', selChr: '', hex: '', probeBusy: false, reactOpen: false, reactKind: 'turned_on', reactNote: '' };
     S.s.partial = {};
     S.s.groupState = {};
+    S.s.apSsid = null;
+    S.s.customSwatches = [];
     lastKey = '';
+    lastSheetKey = '';
+    sheetDeferred = false;
   }
 
   function leaveCurrent() {

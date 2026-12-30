@@ -17,11 +17,13 @@ public final class NativeCore {
     private final MessageListener uiListener;
     private final BleBridge ble;
     private final WledNetBridge net;
+    private final MicBridge mic;
 
-    public NativeCore(MessageListener uiListener, BleBridge ble, WledNetBridge net) {
+    public NativeCore(MessageListener uiListener, BleBridge ble, WledNetBridge net, MicBridge mic) {
         this.uiListener = uiListener;
         this.ble = ble;
         this.net = net;
+        this.mic = mic;
     }
 
     public native boolean nativeInit(String dataDir, NativeCore host);
@@ -34,6 +36,8 @@ public final class NativeCore {
     public native void nativeOnBleDisconnected(String mac);
     public native void nativeOnMdnsFound(String name, String host, String ip, int port);
     public native void nativeOnLanState(String network, String ssid, String apSsid);
+    public native void nativeOnPhoneAudio(int level, boolean beat);
+    public native void nativeOnMicPermissionResult(boolean granted);
 
     // --- Callbacks invoked from Go via JNI (cmd/garlandjni/jni_bridge.c) ---
 
@@ -113,5 +117,15 @@ public final class NativeCore {
 
     public String netShareText(String title, String text) {
         return uiListener != null ? uiListener.shareText(title, text) : "";
+    }
+
+    public String audioStart() {
+        return mic != null ? mic.start() : "ERROR:UNSUPPORTED_CAPABILITY:Mic bridge unavailable";
+    }
+
+    public void audioStop() {
+        if (mic != null) {
+            mic.stop();
+        }
     }
 }

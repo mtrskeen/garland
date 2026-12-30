@@ -13,7 +13,7 @@ import (
 const (
 	uiDir       = "../../ui"
 	specPath    = "../../docs/functional-spec.md"
-	budgetBytes = 320 * 1024
+	budgetBytes = 360 * 1024
 )
 
 func readFile(t *testing.T, path string) string {

@@ -86,10 +86,12 @@ func (d *VirtualBLEDevice) IsConnected() bool {
 
 // VirtualBLEAdapter is a thread-safe in-memory BLEAdapter for contract tests.
 type VirtualBLEAdapter struct {
-	mu       sync.Mutex
-	state    string
-	devices  map[string]*VirtualBLEDevice
-	scanning bool
+	mu             sync.Mutex
+	state          string
+	devices        map[string]*VirtualBLEDevice
+	scanning       bool
+	startScanCalls int
+	onScanCb       func(BLEScanEvent)
 }
 
 func NewVirtualBLEAdapter() *VirtualBLEAdapter {
@@ -131,8 +133,25 @@ func (a *VirtualBLEAdapter) AdapterState() string {
 	return a.state
 }
 
+func (a *VirtualBLEAdapter) StartScanCalls() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.startScanCalls
+}
+
+// EmitScan pushes an advertisement packet to an active scan listener (for throttle tests).
+func (a *VirtualBLEAdapter) EmitScan(ev BLEScanEvent) {
+	a.mu.Lock()
+	cb := a.onScanCb
+	a.mu.Unlock()
+	if cb != nil {
+		cb(ev)
+	}
+}
+
 func (a *VirtualBLEAdapter) StartScan(ctx context.Context, onResult func(BLEScanEvent)) error {
 	a.mu.Lock()
+	a.startScanCalls++
 	if a.state == "off" {
 		a.mu.Unlock()
 		return model.NewError(model.ErrBLEAdapterOff, "Bluetooth is off")
@@ -142,6 +161,7 @@ func (a *VirtualBLEAdapter) StartScan(ctx context.Context, onResult func(BLEScan
 		return model.NewError(model.ErrBLEPermissionsDenied, "BLE permissions denied")
 	}
 	a.scanning = true
+	a.onScanCb = onResult
 	list := make([]BLEScanEvent, 0, len(a.devices))
 	for _, d := range a.devices {
 		list = append(list, d.ScanEvent)
@@ -160,6 +180,7 @@ func (a *VirtualBLEAdapter) StartScan(ctx context.Context, onResult func(BLEScan
 func (a *VirtualBLEAdapter) StopScan() error {
 	a.mu.Lock()
 	a.scanning = false
+	a.onScanCb = nil
 	a.mu.Unlock()
 	return nil
 }

@@ -25,6 +25,8 @@ static jmethodID m_netConnectAp = NULL;
 static jmethodID m_netDisconnectAp = NULL;
 static jmethodID m_netOpenSettings = NULL;
 static jmethodID m_netShareText = NULL;
+static jmethodID m_audioStart = NULL;
+static jmethodID m_audioStop = NULL;
 
 static JNIEnv* attach_env(int* didAttach) {
     *didAttach = 0;
@@ -102,6 +104,8 @@ void garland_jni_init_refs(JNIEnv* env, jobject hostObj) {
     m_netDisconnectAp = (*env)->GetMethodID(env, cls, "netDisconnectAp", "()V");
     m_netOpenSettings = (*env)->GetMethodID(env, cls, "netOpenSettings", "(Ljava/lang/String;)Ljava/lang/String;");
     m_netShareText    = (*env)->GetMethodID(env, cls, "netShareText", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+    m_audioStart      = (*env)->GetMethodID(env, cls, "audioStart", "()Ljava/lang/String;");
+    m_audioStop       = (*env)->GetMethodID(env, cls, "audioStop", "()V");
 
     (*env)->DeleteLocalRef(env, cls);
 }
@@ -311,3 +315,6 @@ char* garland_java_net_share_text(const char* title, const char* text) {
     detach_env(attached);
     return out;
 }
+
+char* garland_java_audio_start(void) { return call_string_noargs(m_audioStart); }
+void  garland_java_audio_stop(void)  { call_void_noargs(m_audioStop); }

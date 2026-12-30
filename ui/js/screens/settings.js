@@ -26,11 +26,19 @@
     return '<div class="row"><div class="row-l"><b>' + esc(title) + '</b>' + (hint ? '<span>' + esc(hint) + '</span>' : '') + '</div>' + UI.toggle(on, act, null, title) + '</div>';
   }
 
+  function draftVal(id, fallback) {
+    var dv = S.s.sheet && S.s.sheet.draftVals;
+    return dv && dv[id] !== undefined ? dv[id] : fallback;
+  }
+  function clearDraft(id) {
+    if (S.s.sheet && S.s.sheet.draftVals) delete S.s.sheet.draftVals[id];
+  }
+
   /* Number with − / + buttons; the value itself is editable for large jumps (e.g. 300 → 1200 LEDs). */
   function numberRow(title, hint, id, value, step, act, unit, disabled) {
     return '<div class="row"><div class="row-l"><b>' + esc(title) + '</b>' + (hint ? '<span>' + esc(hint) + '</span>' : '') + '</div>' +
       '<div class="stepper' + (disabled ? ' disabled' : '') + '"><button class="ibtn" data-act="' + act + '" data-arg="' + (-step) + '" aria-label="' + t('common.less') + '"' + (disabled ? ' disabled' : '') + '>' + icon('minus', 's') + '</button>' +
-      '<input id="' + id + '" class="num" type="number" inputmode="numeric" data-change="' + act + '" value="' + esc(value) + '" aria-label="' + esc(title) + '"' + (disabled ? ' disabled' : '') + '>' +
+      '<input id="' + id + '" class="num" type="number" inputmode="numeric" data-input="sheetDraft" data-change="' + act + '" value="' + esc(draftVal(id, value)) + '" aria-label="' + esc(title) + '"' + (disabled ? ' disabled' : '') + '>' +
       (unit ? '<span class="unit">' + esc(unit) + '</span>' : '') +
       '<button class="ibtn" data-act="' + act + '" data-arg="' + step + '" aria-label="' + t('common.more') + '"' + (disabled ? ' disabled' : '') + '>' + icon('plus', 's') + '</button></div></div>';
   }
@@ -157,13 +165,13 @@
       '<div class="subseg">' + UI.seg([{ id: 'lan', label: t('set.connLan') }, { id: 'ap', label: t('set.connAp') }], conn.mode, 'connMode', 'small') + '</div>';
     if (conn.mode === 'ap') {
       var apBusy = d.state.connection === 'connecting' || d.state.connection === 'ap_connecting';
-      html += '<div class="field"><label for="apSsid">' + t('set.apSsid') + '</label><input id="apSsid" class="input" data-change="apSsid" value="' + esc(conn.apSsid || 'WLED-AP') + '" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false"></div>' +
+      html += '<div class="field"><label for="apSsid">' + t('set.apSsid') + '</label><input id="apSsid" class="input" data-input="sheetDraft" data-change="apSsid" value="' + esc(draftVal('apSsid', conn.apSsid || 'WLED-AP')) + '" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false"></div>' +
         '<p class="hint">' + t('set.apHint') + '</p>' +
         '<div class="actions mt-2">' + (m.apJoined
           ? '<button class="btn ghost" data-act="leaveAp">' + t('set.apLeave') + '</button>'
           : '<button class="btn primary" data-act="joinAp"' + (apBusy ? ' disabled' : '') + '>' + (apBusy ? t('scan.connecting') : t('set.apJoin')) + '</button>') + '</div>';
     } else {
-      html += '<div class="field"><label for="wledAddr">' + t('set.lanHost') + '</label><input id="wledAddr" class="input" data-change="lanHost" value="' + esc(conn.host || '') + '" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"></div>' +
+      html += '<div class="field"><label for="wledAddr">' + t('set.lanHost') + '</label><input id="wledAddr" class="input" data-input="sheetDraft" data-change="lanHost" value="' + esc(draftVal('wledAddr', conn.host || '')) + '" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"></div>' +
         '<p class="hint">' + t('set.lanHint') + '</p>';
     }
     html += '</div>';
@@ -217,7 +225,7 @@
     var s = S.s;
     var fam = S.familyName(d.family);
     var html = head(d.name, d.model.indexOf(fam) === 0 ? d.model : fam + ' · ' + d.model);
-    html += '<div class="field"><label for="devName">' + t('set.name') + '</label><input id="devName" class="input" data-change="rename" value="' + esc(d.name) + '" maxlength="40" autocomplete="off"></div>';
+    html += '<div class="field"><label for="devName">' + t('set.name') + '</label><input id="devName" class="input" data-input="sheetDraft" data-change="rename" value="' + esc(draftVal('devName', d.name)) + '" maxlength="40" autocomplete="off"></div>';
     if (s.groupOrder.length) {
       html += '<div class="field"><span class="flabel">' + t('set.groups') + '</span><div class="chips wrap">' + s.groupOrder.map(function (gid) {
         var g = s.groups[gid], inG = g.members.indexOf(d.id) >= 0;
@@ -292,6 +300,7 @@
   }
   function stepNumber(key, step, range) {
     var d = dev(), p = {};
+    clearDraft(key);
     p[key] = U.clamp((+d.config[key] || 0) + (+step), range[0], range[1]);
     setConfig(p);
   }
@@ -438,6 +447,7 @@
   /* Text and number fields commit on change (blur / IME done), not per keystroke. */
   function change(el) {
     var kind = el.getAttribute('data-change'), d = S.s.sheet && S.s.sheet.id ? dev() : null, v = el.value.trim();
+    if (el.id) clearDraft(el.id);
     if (kind === 'rename') {
       if (!v || v === d.name) return;
       d.name = v;

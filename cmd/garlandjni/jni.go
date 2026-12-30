@@ -32,6 +32,7 @@ var (
 	dispatcher *bridge.Dispatcher
 	bleAdapter *androidBLE
 	netAdapter *androidNet
+	audAdapter *androidAudio
 )
 
 func main() {}
@@ -350,6 +351,20 @@ func (n *androidNet) deliverMDNS(ev transport.MDNSEvent) {
 	}
 }
 
+// --- Android AudioAdapter implementation backed by Java MicBridge ---
+
+type androidAudio struct{}
+
+func (a *androidAudio) Start() error {
+	res := takeCString(C.garland_java_audio_start())
+	return parseJavaError(res, model.ErrMicPermissionDenied)
+}
+
+func (a *androidAudio) Stop() error {
+	C.garland_java_audio_stop()
+	return nil
+}
+
 // --- JNI Exports (io.github.mtrskeen.garland.NativeCore) ---
 
 func goStringFromJString(env *C.JNIEnv, js C.jstring) string {
@@ -391,10 +406,12 @@ func Java_io_github_mtrskeen_garland_NativeCore_nativeInit(env *C.JNIEnv, _ C.jc
 	}
 	bleAdapter = newAndroidBLE()
 	netAdapter = newAndroidNet()
+	audAdapter = &androidAudio{}
 	eng, err := core.New(core.Options{
 		DataDir: dataDir,
 		BLE:     bleAdapter,
 		Net:     netAdapter,
+		Audio:   audAdapter,
 	})
 	if err != nil {
 		return C.JNI_FALSE
@@ -523,5 +540,27 @@ func Java_io_github_mtrskeen_garland_NativeCore_nativeOnLanState(env *C.JNIEnv, 
 	rtMu.Unlock()
 	if eng != nil {
 		go eng.NotifyLANState(netName, ssid, apSsid)
+	}
+}
+
+//export Java_io_github_mtrskeen_garland_NativeCore_nativeOnPhoneAudio
+func Java_io_github_mtrskeen_garland_NativeCore_nativeOnPhoneAudio(env *C.JNIEnv, cls C.jclass, level C.jint, beat C.jboolean) {
+	_, _ = env, cls
+	rtMu.Lock()
+	eng := engine
+	rtMu.Unlock()
+	if eng != nil {
+		go eng.OnPhoneAudioFrame(int(level), beat != 0)
+	}
+}
+
+//export Java_io_github_mtrskeen_garland_NativeCore_nativeOnMicPermissionResult
+func Java_io_github_mtrskeen_garland_NativeCore_nativeOnMicPermissionResult(env *C.JNIEnv, cls C.jclass, granted C.jboolean) {
+	_, _ = env, cls
+	rtMu.Lock()
+	eng := engine
+	rtMu.Unlock()
+	if eng != nil {
+		go eng.OnMicPermissionResult(granted != 0)
 	}
 }

@@ -17,6 +17,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -46,16 +47,18 @@ import java.util.Locale;
  * wiring WebMessagePort / JavascriptInterface IPC, WindowInsets, back navigation,
  * clipboard sharing, and in-app local WLED /settings viewer.
  */
-public final class MainActivity extends Activity implements NativeCore.MessageListener, BleBridge.PermissionRequester {
+public final class MainActivity extends Activity implements NativeCore.MessageListener, BleBridge.PermissionRequester, MicBridge.PermissionRequester {
     private static final String APP_ORIGIN = "https://appassets.garland.local";
     private static final String APP_HOST = "appassets.garland.local";
     private static final int REQ_BLE_PERMS = 1001;
     private static final int REQ_ENABLE_BT = 1002;
+    private static final int REQ_MIC_PERM = 1003;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private WebView webView;
     private BleBridge bleBridge;
     private WledNetBridge netBridge;
+    private MicBridge micBridge;
     private NativeCore core;
     private WebMessagePort corePort;
     private float insetTopDp = 0f;
@@ -70,9 +73,11 @@ public final class MainActivity extends Activity implements NativeCore.MessageLi
 
         bleBridge = new BleBridge(this, this);
         netBridge = new WledNetBridge(this);
-        core = new NativeCore(this, bleBridge, netBridge);
+        micBridge = new MicBridge(this, this);
+        core = new NativeCore(this, bleBridge, netBridge, micBridge);
         bleBridge.attachCore(core);
         netBridge.attachCore(core);
+        micBridge.attachCore(core);
 
         String dataDir = getFilesDir().getAbsolutePath();
         core.nativeInit(dataDir, core);
@@ -302,10 +307,17 @@ public final class MainActivity extends Activity implements NativeCore.MessageLi
     }
 
     @Override
+    public void requestMicPermission() {
+        mainHandler.post(() -> requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC_PERM));
+    }
+
+    @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_BLE_PERMS && core != null && bleBridge != null) {
             core.nativeOnBleAdapterState(bleBridge.adapterState());
+        } else if (requestCode == REQ_MIC_PERM && core != null && micBridge != null) {
+            core.nativeOnMicPermissionResult(micBridge.hasPermission());
         }
     }
 
@@ -337,6 +349,9 @@ public final class MainActivity extends Activity implements NativeCore.MessageLi
         if (core != null) {
             core.nativeShutdown();
         }
+        if (micBridge != null) {
+            micBridge.stop();
+        }
         if (bleBridge != null) {
             bleBridge.closeAll();
         }
@@ -361,6 +376,18 @@ public final class MainActivity extends Activity implements NativeCore.MessageLi
         @JavascriptInterface
         public void copyText(String text) {
             mainHandler.post(() -> copyToClipboard(text));
+        }
+
+        @JavascriptInterface
+        public void openAppSettings() {
+            mainHandler.post(() -> {
+                try {
+                    Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                    i.setData(Uri.fromParts("package", getPackageName(), null));
+                    startActivity(i);
+                } catch (Exception ignored) {
+                }
+            });
         }
     }
 

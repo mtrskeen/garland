@@ -67,3 +67,12 @@ type Driver interface {
 	// CaptureDump gathers a complete diagnostic JSON snapshot (BLE GATT or WLED JSON).
 	CaptureDump(ctx context.Context) (any, error)
 }
+
+// SoftColorStreamer is optionally implemented by drivers to stream real-time
+// software pastel animations and phone-microphone audio-reactive color frames
+// without overwriting DeviceState.ActiveMode.
+type SoftColorStreamer interface {
+	StreamSoftColor(ctx context.Context, r, g, b byte) error
+	PreparePhoneMic(ctx context.Context) error
+	StreamPhoneMicColor(ctx context.Context, r, g, b byte) error
+}

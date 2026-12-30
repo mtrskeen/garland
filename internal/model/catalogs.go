@@ -13,7 +13,52 @@ var (
 	palBreath  = []string{"#3b2a63", "#8f7cf6", "#3b2a63"}
 	palRGB     = []string{"#ff4d4d", "#4dff88", "#4d8bff"}
 	palGold    = []string{"#ffcf6b", "#fff2cf", "#ffb347"}
+	palSunset  = []string{"#ffb899", "#ff9ebb", "#d4a5ff"}
+	palLav     = []string{"#b8a9ff", "#d9c2ff", "#9cd3ff"}
+	palAurora  = []string{"#8ef2d1", "#8cc9ff", "#c7a8ff"}
+	palSakura  = []string{"#ffc4d6", "#ffe3ec", "#ffb5a7"}
+	palCandle  = []string{"#ffcf87", "#ffa85c", "#ffdcb0"}
 )
+
+// Software pastel scene IDs (>= 900) and phone-microphone audio-reactive effect IDs (>= 950).
+const (
+	SoftSceneSunset   = 901
+	SoftSceneLavender = 902
+	SoftSceneAurora   = 903
+	SoftSceneSakura   = 904
+	SoftSceneCandle   = 905
+
+	PhoneMicStrobe = 951
+	PhoneMicPulse  = 952
+	PhoneMicPastel = 953
+)
+
+func softPastelScenes() []SceneItem {
+	return []SceneItem{
+		scene(SoftSceneSunset, "Пастельный закат", "calm", palSunset),
+		scene(SoftSceneLavender, "Лавандовый туман", "calm", palLav),
+		scene(SoftSceneAurora, "Северное сияние (пастель)", "calm", palAurora),
+		scene(SoftSceneSakura, "Цветущая сакура", "calm", palSakura),
+		scene(SoftSceneCandle, "Дыхание тёплой свечи", "calm", palCandle),
+	}
+}
+
+func phoneMicItems() []MicItem {
+	return []MicItem{
+		{ID: "m951", NativeID: PhoneMicStrobe, Name: "Стробоскоп под бит (телефон)", SupportsColor: true},
+		{ID: "m952", NativeID: PhoneMicPulse, Name: "Пульс цвета (телефон)", SupportsColor: true},
+		{ID: "m953", NativeID: PhoneMicPastel, Name: "Пастельный бит (телефон)", SupportsColor: false},
+	}
+}
+
+func withSoftCatalog(cat DeviceCatalog, addPhoneMic bool) DeviceCatalog {
+	scenes := append(softPastelScenes(), cat.Scenes...)
+	cat.Scenes = scenes
+	if addPhoneMic {
+		cat.Mic = append(append([]MicItem(nil), cat.Mic...), phoneMicItems()...)
+	}
+	return cat
+}
 
 func scene(nativeID int, name, category string, palette []string) SceneItem {
 	return SceneItem{
@@ -46,7 +91,7 @@ func DefaultCrossPresets() []CrossPreset {
 func CatalogForSubProtocol(subProtocol string) DeviceCatalog {
 	switch subProtocol {
 	case "zengge_symphony":
-		return DeviceCatalog{
+		return withSoftCatalog(DeviceCatalog{
 			Scenes: []SceneItem{
 				scene(1, "Плавная смена", "calm", palRainbow),
 				scene(2, "Нарастание и угасание", "calm", palWarm),
@@ -71,9 +116,9 @@ func CatalogForSubProtocol(subProtocol string) DeviceCatalog {
 				{ID: "m12", NativeID: 12, Name: "Водопад", SupportsColor: false},
 				{ID: "m15", NativeID: 15, Name: "Фейерверк", SupportsColor: false},
 			},
-		}
+		}, true)
 	case "zengge_iotbt":
-		return DeviceCatalog{
+		return withSoftCatalog(DeviceCatalog{
 			Scenes: []SceneItem{
 				scene(2, "Плавное затухание", "calm", palWarm),
 				scene(11, "Дыхание", "calm", palBreath),
@@ -94,9 +139,9 @@ func CatalogForSubProtocol(subProtocol string) DeviceCatalog {
 				{ID: "m12", NativeID: 12, Name: "Водопад", SupportsColor: false},
 				{ID: "m15", NativeID: 15, Name: "Фейерверк", SupportsColor: false},
 			},
-		}
+		}, true)
 	case "zengge_classic", "zengge_unified", "zengge_legacy":
-		return DeviceCatalog{
+		return withSoftCatalog(DeviceCatalog{
 			Scenes: []SceneItem{
 				scene(37, "Плавная смена 7 цветов", "rainbow", palRainbow),
 				scene(38, "Красный плавно", "calm", palFire),
@@ -113,9 +158,9 @@ func CatalogForSubProtocol(subProtocol string) DeviceCatalog {
 			Mic: []MicItem{
 				{ID: "m1", NativeID: 1, Name: "Ритм микрофона", SupportsColor: false},
 			},
-		}
+		}, true)
 	case "banlanx_gen4":
-		return DeviceCatalog{
+		return withSoftCatalog(DeviceCatalog{
 			Scenes: []SceneItem{
 				scene(0x62, "Дыхание", "calm", palBreath),
 				scene(0x92, "Градиент", "calm", palWarm),
@@ -141,9 +186,9 @@ func CatalogForSubProtocol(subProtocol string) DeviceCatalog {
 				{ID: "m17", NativeID: 0x11, Name: "Сердцебиение", SupportsColor: false},
 				{ID: "m18", NativeID: 0x12, Name: "Вечеринка", SupportsColor: false},
 			},
-		}
+		}, true)
 	case "banlanx_gen2":
-		return DeviceCatalog{
+		return withSoftCatalog(DeviceCatalog{
 			Scenes: []SceneItem{
 				scene(0x5E, "Дыхание", "calm", palBreath),
 				scene(0x8E, "Градиент", "calm", palWarm),
@@ -165,9 +210,9 @@ func CatalogForSubProtocol(subProtocol string) DeviceCatalog {
 				{ID: "m217", NativeID: 0xD9, Name: "Сердцебиение", SupportsColor: false},
 				{ID: "m218", NativeID: 0xDA, Name: "Вечеринка", SupportsColor: false},
 			},
-		}
+		}, true)
 	case "banlanx_gen1", "banlanx_gen1b":
-		return DeviceCatalog{
+		return withSoftCatalog(DeviceCatalog{
 			Scenes: []SceneItem{
 				scene(0x01, "Радуга", "rainbow", palRainbow),
 				scene(0x04, "Метеор", "dynamic", palCandy),
@@ -182,9 +227,9 @@ func CatalogForSubProtocol(subProtocol string) DeviceCatalog {
 				{ID: "m105", NativeID: 0x69, Name: "Энергия", SupportsColor: false},
 				{ID: "m109", NativeID: 0x6D, Name: "Пульс", SupportsColor: false},
 			},
-		}
+		}, true)
 	case "banlanx_gen3":
-		return DeviceCatalog{
+		return withSoftCatalog(DeviceCatalog{
 			Scenes: []SceneItem{
 				scene(0x01, "Прыжки 7 цветов", "holiday", palRainbow),
 				scene(0x02, "Дыхание 7 цветов", "calm", palBreath),
@@ -197,12 +242,14 @@ func CatalogForSubProtocol(subProtocol string) DeviceCatalog {
 				{ID: "m102", NativeID: 0x66, Name: "Прыжки под музыку", SupportsColor: false},
 				{ID: "m103", NativeID: 0x67, Name: "Одноцветный ритм", SupportsColor: true},
 			},
-		}
+		}, true)
 	case "starlight_v1":
-		return DeviceCatalog{
+		return withSoftCatalog(DeviceCatalog{
 			Scenes: []SceneItem{
 				scene(1, "Семь цветов, плавно", "calm", palRainbow),
 				scene(10, "Дыхание семи цветов", "calm", palBreath),
+				scene(11, "Мягкий перелив", "calm", palWarm),
+				scene(14, "Тихое сияние", "calm", palOcean),
 				scene(45, "Свет и тень", "calm", palGold),
 				scene(2, "Симфония", "rainbow", palRainbow),
 				scene(55, "Радужная вода", "rainbow", palOcean),
@@ -215,12 +262,12 @@ func CatalogForSubProtocol(subProtocol string) DeviceCatalog {
 				scene(26, "Цветное мерцание", "holiday", palGold),
 			},
 			Mic: []MicItem{
-				{ID: "m1", NativeID: 1, Name: "Энергия", SupportsColor: false},
-				{ID: "m2", NativeID: 2, Name: "Ритм", SupportsColor: false},
-				{ID: "m3", NativeID: 3, Name: "Спектр", SupportsColor: false},
-				{ID: "m4", NativeID: 4, Name: "Бегущая волна", SupportsColor: false},
+				{ID: "m1", NativeID: 1, Name: "Энергия (контроллер)", SupportsColor: false},
+				{ID: "m2", NativeID: 2, Name: "Ритм (контроллер)", SupportsColor: false},
+				{ID: "m3", NativeID: 3, Name: "Спектр (контроллер)", SupportsColor: false},
+				{ID: "m4", NativeID: 4, Name: "Бегущая волна (контроллер)", SupportsColor: false},
 			},
-		}
+		}, true)
 	default:
 		return DeviceCatalog{
 			Scenes: []SceneItem{},

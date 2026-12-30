@@ -67,7 +67,13 @@
     },
     starlight_v1: {
       scenes: [
+        sc(901, 'Пастельный закат', 'calm', ['#ffb899', '#ff9ebb', '#d4a5ff']),
+        sc(902, 'Лавандовый туман', 'calm', ['#b8a9ff', '#d9c2ff', '#9cd3ff']),
+        sc(903, 'Северное сияние (пастель)', 'calm', ['#8ef2d1', '#8cc9ff', '#c7a8ff']),
+        sc(904, 'Цветущая сакура', 'calm', ['#ffc4d6', '#ffe3ec', '#ffb5a7']),
+        sc(905, 'Дыхание тёплой свечи', 'calm', ['#ffcf87', '#ffa85c', '#ffdcb0']),
         sc(1, 'Семь цветов, плавно', 'calm', P.rainbow), sc(10, 'Дыхание семи цветов', 'calm', P.breath),
+        sc(11, 'Мягкий перелив', 'calm', P.warm), sc(14, 'Тихое сияние', 'calm', P.ocean),
         sc(45, 'Свет и тень', 'calm', P.gold), sc(2, 'Симфония', 'rainbow', P.rainbow),
         sc(55, 'Радужная вода', 'rainbow', P.ocean), sc(91, 'Радужный бег', 'rainbow', P.rainbow),
         sc(4, 'Цветные прыжки', 'dynamic', P.rgb), sc(76, 'Шлейф', 'dynamic', P.candy),
@@ -75,10 +81,13 @@
         sc(70, 'Красно-белый поток', 'holiday', P.xmas), sc(26, 'Цветное мерцание', 'holiday', P.gold)
       ],
       mic: [
-        { id: 'm1', nativeId: 1, name: 'Энергия', supportsColor: false },
-        { id: 'm2', nativeId: 2, name: 'Ритм', supportsColor: false },
-        { id: 'm3', nativeId: 3, name: 'Спектр', supportsColor: false },
-        { id: 'm4', nativeId: 4, name: 'Бегущая волна', supportsColor: false }
+        { id: 'm1', nativeId: 1, name: 'Энергия (контроллер)', supportsColor: false },
+        { id: 'm2', nativeId: 2, name: 'Ритм (контроллер)', supportsColor: false },
+        { id: 'm3', nativeId: 3, name: 'Спектр (контроллер)', supportsColor: false },
+        { id: 'm4', nativeId: 4, name: 'Бегущая волна (контроллер)', supportsColor: false },
+        { id: 'm951', nativeId: 951, name: 'Стробоскоп под бит (телефон)', supportsColor: true },
+        { id: 'm952', nativeId: 952, name: 'Пульс цвета (телефон)', supportsColor: true },
+        { id: 'm953', nativeId: 953, name: 'Пастельный бит (телефон)', supportsColor: false }
       ]
     },
     banlanx_gen2: {
@@ -211,7 +220,7 @@
       },
       '02:00:57:00:00:03': {
         id: '02:00:57:00:00:03', name: 'Звёздная сетка', family: 'starlight', model: 'ST17H66', subProtocol: 'starlight_v1',
-        caps: caps({ supportsWhite: true, supportsCct: true, supportsDirection: true, supportsHardwareMic: true, supportsMicColor: false, supportsMicBrightness: true, supportsStateReadback: false, minWriteIntervalMs: 40 }),
+        caps: caps({ supportsWhite: true, supportsCct: true, supportsDirection: true, supportsHardwareMic: true, supportsMicColor: true, supportsMicBrightness: true, supportsStateReadback: false, minWriteIntervalMs: 40 }),
         config: { colorOrder: 'RGB', ledCount: 100, onPowerState: null, timers: [{ on: true, enabled: true, time: '18:30', days: 'daily' }, { on: false, enabled: false, time: '01:00', days: 'daily' }] },
         configOptions: { colorOrders: ['RGB', 'RBG', 'GRB', 'GBR', 'BRG', 'BGR'], ledRange: [8, 200], lightTypes: null, onPowerStates: null, timers: true },
         adv: { companyId: '—', serviceData: '—', mfr: '15 35 4C 2F 01', classifier: 'Непустое имя + сигнатура 0x15 0x35 в ScanRecord → Star Lighting (LenzeTech ST17Hxx)' },

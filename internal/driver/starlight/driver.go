@@ -64,12 +64,17 @@ func (d *Driver) Connect(ctx context.Context) error {
 		return model.AsBridgeError(err, model.ErrGATTDiscoveryFailed)
 	}
 
-	// Required initialization sequence: Handshake 0x50 (with retry) -> SyncTime 0x0B (with retry) -> Ready 0x0E.
+	// Required initialization sequence: Handshake 0x50 -> SyncTime 0x0B -> Ready 0x0E -> Hardware RGB 0x02=01.
+	// Fixing controller hardware order to 1:1 RGB ensures software ColorOrder never conflicts with
+	// a stale hardware LUT written by a previous app.
 	if err := d.writeRetry(ctx, proto.Handshake(), "Рукопожатие (0x50)", 2); err != nil {
 		return err
 	}
 	_ = d.writeRetry(ctx, proto.SyncTime(time.Now()), "Синхронизация времени (0x0B)", 2)
 	_ = d.writeFrame(ctx, proto.Ready(), "Сигнал готовности (0x0E)")
+	if ordFrame, err := proto.SetColorOrder(proto.OrderRGB); err == nil {
+		_ = d.writeFrame(ctx, ordFrame, "Аппаратный порядок RGB 1:1 (0x02 01)")
+	}
 
 	d.mu.Lock()
 	d.dev.State.Connection = model.ConnReady
@@ -176,14 +181,15 @@ func (d *Driver) SetBrightness(ctx context.Context, pct int) error {
 	return nil
 }
 
-// SetColor transparently permutes logical RGB channels in Go according to the
-// garland's saved colorOrder before encoding the 0x04 HSV+RGB frame.
+// SetColor applies perceptual LED gamma correction and permutes logical RGB
+// channels in Go according to the garland's saved colorOrder before encoding 0x04.
 func (d *Driver) SetColor(ctx context.Context, r, g, b byte, _ int) error {
 	d.mu.Lock()
 	order := d.dev.Config.ColorOrder
 	d.mu.Unlock()
 
-	wr, wg, wb := colororder.RemapRGB(order, r, g, b)
+	gr, gg, gb := colororder.GammaCorrectRGB(r, g, b)
+	wr, wg, wb := colororder.RemapRGB(order, gr, gg, gb)
 	h, s := proto.RGBToHSV(wr, wg, wb)
 	frame := proto.ColorHSVRGB(h, s, wr, wg, wb)
 	if err := d.writeFrame(ctx, frame, fmt.Sprintf("Цвет HSV+RGB %s (0x04)", colororder.Normalize(order, false))); err != nil {
@@ -198,11 +204,48 @@ func (d *Driver) SetColor(ctx context.Context, r, g, b byte, _ int) error {
 	return nil
 }
 
+// StreamSoftColor sends a software-animated RGB color frame without changing ActiveMode.
+func (d *Driver) StreamSoftColor(ctx context.Context, r, g, b byte) error {
+	d.mu.Lock()
+	order := d.dev.Config.ColorOrder
+	d.mu.Unlock()
+
+	gr, gg, gb := colororder.GammaCorrectRGB(r, g, b)
+	wr, wg, wb := colororder.RemapRGB(order, gr, gg, gb)
+	h, s := proto.RGBToHSV(wr, wg, wb)
+	return d.writeFrame(ctx, proto.ColorHSVRGB(h, s, wr, wg, wb), "Плавная сцена (0x04)")
+}
+
+// PreparePhoneMic switches Star Lighting into phone-microphone streaming mode (0x0F=00).
+func (d *Driver) PreparePhoneMic(ctx context.Context) error {
+	return d.writeFrame(ctx, proto.HardwareMicSource(false), "Микрофон телефона (0x0F 00)")
+}
+
+// StreamPhoneMicColor streams a real-time audio-reactive color frame using cmd 0x09.
+func (d *Driver) StreamPhoneMicColor(ctx context.Context, r, g, b byte) error {
+	d.mu.Lock()
+	order := d.dev.Config.ColorOrder
+	d.mu.Unlock()
+
+	gr, gg, gb := colororder.GammaCorrectRGB(r, g, b)
+	wr, wg, wb := colororder.RemapRGB(order, gr, gg, gb)
+	h, s := proto.RGBToHSV(wr, wg, wb)
+	return d.writeFrame(ctx, proto.PhoneMicColor(h, s, wr, wg, wb), "Светомузыка телефона (0x09)")
+}
+
+// SetCCT synthesizes calibrated 6500K..2700K white for 3-wire RGB fairy lights via
+// 0x04 (with ColorOrder) + 0x05 instead of raw 0x13 (whose 360° wraps to cold blue).
 func (d *Driver) SetCCT(ctx context.Context, warmthPct, whiteLevelPct int) error {
 	warmthPct = clampInt(warmthPct, 0, 100)
 	whiteLevelPct = clampInt(whiteLevelPct, 0, 100)
-	theta := uint16(math.Round(float64(warmthPct) * 3.6))
-	if err := d.writeFrame(ctx, proto.CCT(theta), fmt.Sprintf("Белый CCT theta=%d (0x13)", theta)); err != nil {
+	d.mu.Lock()
+	order := d.dev.Config.ColorOrder
+	d.mu.Unlock()
+
+	lr, lg, lb := colororder.WarmthToLinearRGB(warmthPct)
+	wr, wg, wb := colororder.RemapRGB(order, lr, lg, lb)
+	h, s := proto.RGBToHSV(wr, wg, wb)
+	if err := d.writeFrame(ctx, proto.ColorHSVRGB(h, s, wr, wg, wb), fmt.Sprintf("Белый %d%% %s (0x04)", warmthPct, colororder.Normalize(order, false))); err != nil {
 		return err
 	}
 	if whiteLevelPct > 0 {

@@ -9,8 +9,10 @@
       out += '<div class="notice err">' + icon('bt') + '<div><b>' + t('home.bleOffTitle') + '</b><p>' + t('home.bleOffText') + '</p>' +
         '<div class="actions"><button class="btn primary" data-act="enableBle">' + t('home.bleOffAction') + '</button></div></div></div>';
     } else if (s.adapter === 'permissions_missing') {
+      var canAppSet = !!(window.GarlandNative && typeof window.GarlandNative.openAppSettings === 'function');
       out += '<div class="notice warn">' + icon('lock') + '<div><b>' + t('home.permTitle') + '</b><p>' + t('home.permText') + '</p>' +
-        '<div class="actions"><button class="btn primary" data-act="enableBle">' + t('home.permAction') + '</button></div></div></div>';
+        '<div class="actions"><button class="btn primary" data-act="enableBle">' + t('home.permAction') + '</button>' +
+        (canAppSet ? '<button class="btn ghost" data-act="openAppSettings">' + t('scan.openAppSettings') + '</button>' : '') + '</div></div></div>';
     }
     if (s.lan === 'unavailable' && s.order.some(function (id) { var d = s.devices[id]; return S.isWifi(d) && !S.isAp(d); })) {
       out += '<div class="notice warn">' + icon('wifi') + '<div><b>' + t('home.lanOffTitle') + '</b><p>' + t('home.lanOffText') + '</p></div></div>';
@@ -159,6 +161,9 @@
     enableBle: function () {
       /* The native core shows the Android system prompt (enable Bluetooth / grant permission) on scan start. */
       B.call('discovery.startScan', { includeUnknown: false }).then(function () { B.call('discovery.stopScan', {}); }).catch(function (e) { UI.toast(S.errText(e)); });
+    },
+    openAppSettings: function () {
+      if (window.GarlandNative && typeof window.GarlandNative.openAppSettings === 'function') window.GarlandNative.openAppSettings();
     },
     powerAll: function () {
       var ds = readyDevices();

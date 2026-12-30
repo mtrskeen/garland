@@ -737,3 +737,223 @@ func TestDiagInteractiveInterceptBLEAndWiFi(t *testing.T) {
 		t.Fatalf("unexpected Wi-Fi probe dump: %+v", wifiDump)
 	}
 }
+
+func TestFieldFixesPermissionsThrottleCalibrationPastelAndPhoneMic(t *testing.T) {
+	ble := transport.NewVirtualBLEAdapter()
+	netAd := transport.NewDefaultNetAdapter()
+
+	var (
+		audioMu      sync.Mutex
+		audioStarts  int
+		audioStops   int
+		audioPermErr bool
+	)
+	aud := &transport.NoopAudioAdapter{
+		OnStart: func() error {
+			audioMu.Lock()
+			defer audioMu.Unlock()
+			audioStarts++
+			if audioPermErr {
+				return model.NewError(model.ErrMicPermissionDenied, "mic perm needed")
+			}
+			return nil
+		},
+		OnStop: func() error {
+			audioMu.Lock()
+			defer audioMu.Unlock()
+			audioStops++
+			return nil
+		},
+	}
+
+	slMAC := "02:00:57:00:00:22"
+	slDev := &transport.VirtualBLEDevice{
+		ScanEvent: transport.BLEScanEvent{
+			MAC:        slMAC,
+			Name:       "SL-Fairy",
+			RSSI:       -62,
+			ScanRecord: []byte{0x02, 0x01, 0x06, 0x06, 0xFF, 0x15, 0x35, 0x01, 0x02, 0x03},
+		},
+		MTU: 64,
+		Services: []model.GattService{{
+			UUID: slproto.ServiceUUID,
+			Chars: []model.GattChar{
+				{UUID: slproto.WriteCharUUID, Props: []string{"W", "WNR"}},
+				{UUID: slproto.NotifyCharUUID, Props: []string{"N"}, Desc: []string{"2902"}},
+			},
+		}},
+	}
+	ble.AddDevice(slDev)
+
+	eng, err := core.New(core.Options{
+		DataDir:          t.TempDir(),
+		BLE:              ble,
+		Net:              netAd,
+		Audio:            aud,
+		MinWriteInterval: 10 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("core.New: %v", err)
+	}
+	defer eng.Close()
+
+	var (
+		evMu      sync.Mutex
+		discCount int
+		bleStates []string
+	)
+	disp := bridge.New(eng, func(raw string) {
+		var ev struct {
+			Event   string         `json:"event"`
+			Payload map[string]any `json:"payload"`
+		}
+		if json.Unmarshal([]byte(raw), &ev) == nil {
+			evMu.Lock()
+			if ev.Event == "scan.discovered" && ev.Payload["address"] == slMAC {
+				discCount++
+			}
+			if ev.Event == "ble.adapterState" {
+				if a, ok := ev.Payload["adapter"].(string); ok {
+					bleStates = append(bleStates, a)
+				}
+			}
+			evMu.Unlock()
+		}
+	})
+
+	// 1. Permissions missing with Wi-Fi enabled must STILL invoke ble.StartScan to trigger Android dialog.
+	ble.SetAdapterState("permissions_missing")
+	scanRes := mustRPC(t, disp, "discovery.startScan", map[string]any{"includeUnknown": true})
+	if scanRes["ble"] != "permissions_missing" || ble.StartScanCalls() != 1 {
+		t.Fatalf("expected ble.StartScan to be called when permissions_missing (with Wi-Fi on), calls=%d res=%+v", ble.StartScanCalls(), scanRes)
+	}
+
+	// 2. Rapid Star Lighting advertisements (10 packets in <50ms with +-2 dBm jitter) are throttled to 1 scan.discovered.
+	ble.SetAdapterState("on")
+	mustRPC(t, disp, "discovery.startScan", map[string]any{"includeUnknown": true})
+	for i := 0; i < 10; i++ {
+		ev := slDev.ScanEvent
+		ev.RSSI = -62 + (i % 3) - 1
+		ble.EmitScan(ev)
+	}
+	mustRPC(t, disp, "discovery.stopScan", nil)
+	evMu.Lock()
+	gotDisc := discCount
+	evMu.Unlock()
+	if gotDisc != 1 {
+		t.Fatalf("expected rapid Star Lighting advertisements to throttle to 1 scan.discovered, got %d", gotDisc)
+	}
+
+	// 3. Star Lighting Connect fixes hardware color order to 1:1 RGB (0x02 01), applies gamma on SetColor,
+	// and synthesizes calibrated 2700K white via 0x04+0x05 instead of raw 0x13.
+	mustRPC(t, disp, "device.add", map[string]any{"address": slMAC})
+	ordRGB, _ := slproto.SetColorOrder(slproto.OrderRGB)
+	var sawOrderRGB bool
+	for _, w := range slDev.Writes() {
+		if bytes.Equal(w.Data, ordRGB) {
+			sawOrderRGB = true
+		}
+	}
+	if !sawOrderRGB {
+		t.Fatal("Star Lighting Connect must reset controller hardware color order to 0x02 01 (RGB)")
+	}
+
+	mustRPC(t, disp, "device.setConfig", map[string]any{"deviceId": slMAC, "colorOrder": "GRB"})
+	slDev.ClearWrites()
+	mustRPC(t, disp, "device.setColor", map[string]any{"deviceId": slMAC, "r": 255, "g": 138, "b": 61, "commit": true})
+	var sawGammaGrb bool
+	for _, w := range slDev.Writes() {
+		// Gamma(255,138,61) = (255,52,6) -> GRB wire = (52, 255, 6)
+		if len(w.Data) == 13 && w.Data[1] == 0x04 && w.Data[9] == 52 && w.Data[10] == 255 && w.Data[11] == 6 {
+			sawGammaGrb = true
+		}
+	}
+	if !sawGammaGrb {
+		t.Fatalf("expected gamma-corrected GRB (52,255,6) on Star Lighting, got writes=%+v", slDev.Writes())
+	}
+
+	slDev.ClearWrites()
+	mustRPC(t, disp, "device.setCct", map[string]any{"deviceId": slMAC, "warmthPct": 100, "brightnessPct": 80, "commit": true})
+	var sawWarm04, sawBri800, sawBad13 bool
+	for _, w := range slDev.Writes() {
+		if len(w.Data) >= 2 && w.Data[1] == 0x13 {
+			sawBad13 = true
+		}
+		// Warmth 100% linear (255,105,12) -> GRB wire (105,255,12)
+		if len(w.Data) == 13 && w.Data[1] == 0x04 && w.Data[9] == 105 && w.Data[10] == 255 && w.Data[11] == 12 {
+			sawWarm04 = true
+		}
+		if bytes.Equal(w.Data, slproto.Brightness(800)) {
+			sawBri800 = true
+		}
+	}
+	if sawBad13 || !sawWarm04 || !sawBri800 {
+		t.Fatalf("Star Lighting SetCCT(100,80) expected 0x04(105,255,12)+0x05(800) without 0x13, got warm=%v bri=%v bad13=%v", sawWarm04, sawBri800, sawBad13)
+	}
+
+	// 4. Software pastel animation (901) streams 0x04 frames and stops cleanly on SetPower(false).
+	slDev.ClearWrites()
+	mustRPC(t, disp, "device.setScene", map[string]any{"deviceId": slMAC, "nativeId": model.SoftSceneSunset, "speedPct": 70})
+	time.Sleep(240 * time.Millisecond)
+	mustRPC(t, disp, "device.setPower", map[string]any{"deviceId": slMAC, "on": false})
+	animWrites := 0
+	for _, w := range slDev.Writes() {
+		if len(w.Data) == 13 && w.Data[1] == 0x04 {
+			animWrites++
+		}
+	}
+	if animWrites < 2 {
+		t.Fatalf("expected >=2 streamed 0x04 frames from software pastel scene, got %d", animWrites)
+	}
+
+	// 5. Phone-mic strobe (951): pending permission -> OnMicPermissionResult(true) -> 0x0F 00 + 0x09 strobe flash & blackout -> audio.Stop on exit.
+	mustRPC(t, disp, "device.setPower", map[string]any{"deviceId": slMAC, "on": true})
+	audioMu.Lock()
+	audioPermErr = true
+	audioMu.Unlock()
+	ok, _, berr := callRPC(t, disp, "device.setHardwareMic", map[string]any{
+		"deviceId":       slMAC,
+		"enabled":        true,
+		"nativeEffectId": model.PhoneMicStrobe,
+		"primaryColor":   map[string]any{"r": 0, "g": 255, "b": 0},
+		"sensitivityPct": 80,
+	})
+	if ok || berr == nil || berr.Code != model.ErrMicPermissionDenied {
+		t.Fatalf("expected MIC_PERMISSION_DENIED when RECORD_AUDIO missing, got ok=%v err=%+v", ok, berr)
+	}
+
+	slDev.ClearWrites()
+	audioMu.Lock()
+	audioPermErr = false
+	audioMu.Unlock()
+	eng.OnMicPermissionResult(true)
+	eng.OnPhoneAudioFrame(900, true)
+	time.Sleep(120 * time.Millisecond)
+	eng.OnPhoneAudioFrame(40, false)
+	time.Sleep(30 * time.Millisecond)
+
+	var sawPhoneSrc, sawStrobeOn, sawStrobeOff bool
+	for _, w := range slDev.Writes() {
+		if bytes.Equal(w.Data, slproto.HardwareMicSource(false)) {
+			sawPhoneSrc = true
+		}
+		// GRB green (0,255,0) -> wire (255,0,0) in cmd 0x09
+		if len(w.Data) == 13 && w.Data[1] == 0x09 && w.Data[9] == 255 && w.Data[10] == 0 && w.Data[11] == 0 {
+			sawStrobeOn = true
+		}
+		if len(w.Data) == 13 && w.Data[1] == 0x09 && w.Data[9] == 0 && w.Data[10] == 0 && w.Data[11] == 0 {
+			sawStrobeOff = true
+		}
+	}
+	if !sawPhoneSrc || !sawStrobeOn || !sawStrobeOff {
+		t.Fatalf("expected 0x0F 00 + 0x09 strobe flash & blackout, got src=%v on=%v off=%v", sawPhoneSrc, sawStrobeOn, sawStrobeOff)
+	}
+
+	mustRPC(t, disp, "device.setHardwareMic", map[string]any{"deviceId": slMAC, "enabled": false})
+	audioMu.Lock()
+	stops := audioStops
+	audioMu.Unlock()
+	if stops < 1 {
+		t.Fatalf("expected audio.Stop() when leaving phone-mic mode, got %d", stops)
+	}
+}

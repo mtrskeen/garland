@@ -19,20 +19,33 @@ import (
 	"github.com/mtrskeen/garland/internal/transport"
 )
 
-const appVersion = "1.0.0"
+const appVersion = "1.1.0"
 
 // EventFunc receives asynchronous push events emitted by the engine.
 type EventFunc func(event string, payload any)
 
 type deviceRuntime struct {
-	mu         sync.Mutex
-	dev        *model.Device
-	drv        driver.Driver
-	queue      *transport.DeviceQueue
-	bleVer     byte
-	prodID     uint16
-	advDiag    *model.AdvInfoDiag
-	probeSaved *model.DeviceState
+	mu              sync.Mutex
+	dev             *model.Device
+	drv             driver.Driver
+	queue           *transport.DeviceQueue
+	bleVer          byte
+	prodID          uint16
+	advDiag         *model.AdvInfoDiag
+	probeSaved      *model.DeviceState
+	animCancel      context.CancelFunc
+	phoneMicActive  bool
+	phoneMicPending bool
+	strobeUntil     time.Time
+	pastelIdx       int
+}
+
+type scanEmitRecord struct {
+	at         time.Time
+	name       string
+	family     string
+	compatible bool
+	rssi       int
 }
 
 func (rt *deviceRuntime) snapshot() model.Device {
@@ -47,6 +60,7 @@ type Engine struct {
 	store        *store.Store
 	ble          transport.BLEAdapter
 	net          transport.NetAdapter
+	audio        transport.AudioAdapter
 	frames       *transport.FrameLog
 	onEvent      EventFunc
 	minWritePace time.Duration
@@ -58,6 +72,7 @@ type Engine struct {
 	favorites   []model.Favorite
 	presets     []model.CrossPreset
 	discovered  map[string]model.DiscoveredDevice
+	scanEmit    map[string]scanEmitRecord
 	scanCancel  context.CancelFunc
 	activeDiag  *diagSession
 	wifiProbes  map[string]*wifiProbeSession
@@ -70,6 +85,7 @@ type Options struct {
 	DataDir          string
 	BLE              transport.BLEAdapter
 	Net              transport.NetAdapter
+	Audio            transport.AudioAdapter
 	OnEvent          EventFunc
 	MinWriteInterval time.Duration
 }
@@ -88,6 +104,10 @@ func New(opts Options) (*Engine, error) {
 	if bleAd == nil {
 		bleAd = transport.NewVirtualBLEAdapter()
 	}
+	audioAd := opts.Audio
+	if audioAd == nil {
+		audioAd = &transport.NoopAudioAdapter{}
+	}
 	pace := opts.MinWriteInterval
 	if pace <= 0 {
 		pace = transport.DefaultMinWriteInterval
@@ -97,12 +117,14 @@ func New(opts Options) (*Engine, error) {
 		store:        st,
 		ble:          bleAd,
 		net:          netAd,
+		audio:        audioAd,
 		onEvent:      opts.OnEvent,
 		minWritePace: pace,
 		devices:      make(map[string]*deviceRuntime),
 		groups:       make(map[string]model.Group),
 		presets:      model.DefaultCrossPresets(),
 		discovered:   make(map[string]model.DiscoveredDevice),
+		scanEmit:     make(map[string]scanEmitRecord),
 		wifiProbes:   make(map[string]*wifiProbeSession),
 	}
 	e.frames = transport.NewFrameLog(200, func(fr model.DiagFrame) {
@@ -151,12 +173,16 @@ func (e *Engine) Close() {
 	}
 	e.mu.Unlock()
 	for _, rt := range rts {
+		e.stopSoftEffects(rt)
 		if rt.drv != nil {
 			_ = rt.drv.Disconnect(context.Background())
 		}
 		if rt.queue != nil {
 			rt.queue.Close()
 		}
+	}
+	if e.audio != nil {
+		_ = e.audio.Stop()
 	}
 }
 
@@ -254,38 +280,73 @@ func (e *Engine) Bootstrap() model.BootstrapPayload {
 }
 
 // StartScan runs BLE and mDNS _wled._tcp discovery concurrently.
+// Always calls ble.StartScan even when permissions are missing or Bluetooth is off
+// so the Android bridge triggers its runtime permission / Bluetooth enable dialog.
 func (e *Engine) StartScan(ctx context.Context, includeUnknown bool) (map[string]any, error) {
 	_ = e.StopScan()
 
 	bleState := e.ble.AdapterState()
 	lanNet, _, _ := e.net.NetworkState()
-	if bleState != "on" && lanNet != "wifi" {
-		if bleState == "permissions_missing" {
-			return nil, model.NewError(model.ErrBLEPermissionsDenied, "BLE permissions denied")
-		}
-		return nil, model.NewError(model.ErrBLEAdapterOff, "Bluetooth is off and Wi-Fi is unavailable")
-	}
 
 	scanCtx, cancel := context.WithCancel(context.Background())
 	e.mu.Lock()
 	e.scanCancel = cancel
 	e.discovered = make(map[string]model.DiscoveredDevice)
+	e.scanEmit = make(map[string]scanEmitRecord)
 	e.mu.Unlock()
 
-	if bleState == "on" {
-		_ = e.ble.StartScan(scanCtx, func(ev transport.BLEScanEvent) {
-			disc := transport.ClassifyBLEScan(ev)
-			if !disc.Compatible && !includeUnknown {
-				return
+	bleErr := e.ble.StartScan(scanCtx, func(ev transport.BLEScanEvent) {
+		disc := transport.ClassifyBLEScan(ev)
+		if !disc.Compatible && !includeUnknown {
+			return
+		}
+		now := time.Now()
+		e.mu.Lock()
+		_, alreadySaved := e.devices[disc.Address]
+		e.discovered[disc.Address] = disc
+		shouldEmit := !alreadySaved
+		if shouldEmit {
+			if prev, ok := e.scanEmit[disc.Address]; ok {
+				drssi := disc.RSSI - prev.rssi
+				if drssi < 0 {
+					drssi = -drssi
+				}
+				if now.Sub(prev.at) < 1500*time.Millisecond &&
+					prev.name == disc.Name &&
+					prev.family == disc.Family &&
+					prev.compatible == disc.Compatible &&
+					drssi < 4 {
+					shouldEmit = false
+				}
 			}
-			e.mu.Lock()
-			_, alreadySaved := e.devices[disc.Address]
-			e.discovered[disc.Address] = disc
-			e.mu.Unlock()
-			if !alreadySaved {
-				e.emit("scan.discovered", disc)
+			if shouldEmit {
+				e.scanEmit[disc.Address] = scanEmitRecord{
+					at:         now,
+					name:       disc.Name,
+					family:     disc.Family,
+					compatible: disc.Compatible,
+					rssi:       disc.RSSI,
+				}
 			}
-		})
+		}
+		e.mu.Unlock()
+		if shouldEmit {
+			e.emit("scan.discovered", disc)
+		}
+	})
+
+	if bleState != "on" {
+		e.emit("ble.adapterState", map[string]any{"adapter": bleState})
+	}
+
+	if bleState != "on" && lanNet != "wifi" {
+		if bleErr != nil {
+			return nil, bleErr
+		}
+		if bleState == "permissions_missing" {
+			return nil, model.NewError(model.ErrBLEPermissionsDenied, "BLE permissions denied")
+		}
+		return nil, model.NewError(model.ErrBLEAdapterOff, "Bluetooth is off and Wi-Fi is unavailable")
 	}
 
 	if lanNet == "wifi" {
@@ -648,6 +709,7 @@ func (e *Engine) RemoveDevice(ctx context.Context, deviceID string) error {
 	if err != nil {
 		return err
 	}
+	e.stopSoftEffects(rt)
 	_ = rt.drv.Disconnect(ctx)
 	e.removeRuntime(deviceID)
 
@@ -716,6 +778,7 @@ func (e *Engine) Disconnect(ctx context.Context, deviceID string) error {
 		}
 		return err
 	} else {
+		e.stopSoftEffects(rt)
 		return rt.queue.EnqueueOrdered(ctx, func(c context.Context) error {
 			return rt.drv.Disconnect(c)
 		})
@@ -727,6 +790,9 @@ func (e *Engine) SetPower(ctx context.Context, deviceID string, on bool) error {
 	rt, err := e.requireReady(deviceID)
 	if err != nil {
 		return err
+	}
+	if !on {
+		e.stopSoftEffects(rt)
 	}
 	if err := rt.queue.EnqueueOrdered(ctx, func(c context.Context) error {
 		return rt.drv.SetPower(c, on)
@@ -764,6 +830,7 @@ func (e *Engine) SetColor(ctx context.Context, deviceID string, r, g, b byte, sl
 	if slot > 0 && slot >= rt.dev.Caps.SupportsColorSlots {
 		return model.NewError(model.ErrUnsupportedCap, "color slot not supported")
 	}
+	e.stopSoftEffects(rt)
 	key := fmt.Sprintf("color:%d", slot)
 	err = rt.queue.EnqueueCoalesced(ctx, key, commit, func(c context.Context) error {
 		return rt.drv.SetColor(c, r, g, b, slot)
@@ -783,6 +850,7 @@ func (e *Engine) SetCCT(ctx context.Context, deviceID string, warmthPct, brightn
 	if err != nil {
 		return err
 	}
+	e.stopSoftEffects(rt)
 	err = rt.queue.EnqueueCoalesced(ctx, "cct", commit, func(c context.Context) error {
 		return rt.drv.SetCCT(c, warmthPct, brightnessPct)
 	})
@@ -801,6 +869,30 @@ func (e *Engine) SetScene(ctx context.Context, deviceID string, req driver.Scene
 	if err != nil {
 		return err
 	}
+	if req.NativeID != nil && IsSoftScene(*req.NativeID) {
+		return e.startSoftScene(ctx, rt, req)
+	}
+	rt.mu.Lock()
+	inSoft := rt.dev.State.ActiveMode == model.ModeScene && IsSoftScene(rt.dev.State.Scene.NativeID)
+	rt.mu.Unlock()
+	if req.NativeID == nil && inSoft {
+		rt.mu.Lock()
+		if req.SpeedPct != nil {
+			rt.dev.State.Scene.SpeedPct = clampIntCore(*req.SpeedPct, 1, 100)
+		}
+		if req.Paused != nil {
+			rt.dev.State.Scene.Paused = *req.Paused
+		}
+		if req.DirectionForward != nil {
+			rt.dev.State.Scene.DirectionForward = *req.DirectionForward
+		}
+		rt.mu.Unlock()
+		if commit == nil || *commit {
+			e.emitState(rt)
+		}
+		return nil
+	}
+	e.stopSoftEffects(rt)
 	isSliderOnly := req.NativeID == nil && req.DirectionForward == nil && req.Paused == nil && req.Loop == nil && req.PaletteID == nil
 	if isSliderOnly {
 		cFlag := true
@@ -840,6 +932,7 @@ func (e *Engine) SetPalette(ctx context.Context, deviceID string, paletteID int)
 	if err != nil {
 		return err
 	}
+	e.stopSoftEffects(rt)
 	if err := rt.queue.EnqueueOrdered(ctx, func(c context.Context) error {
 		return rt.drv.SetPalette(c, paletteID)
 	}); err != nil {
@@ -855,6 +948,7 @@ func (e *Engine) SetPreset(ctx context.Context, deviceID string, presetID int) e
 	if err != nil {
 		return err
 	}
+	e.stopSoftEffects(rt)
 	if err := rt.queue.EnqueueOrdered(ctx, func(c context.Context) error {
 		return rt.drv.SetPreset(c, presetID)
 	}); err != nil {
@@ -879,12 +973,24 @@ func (e *Engine) SetSegments(ctx context.Context, deviceID string, all bool, ids
 	return nil
 }
 
-// SetHardwareMic controls controller-side autonomous sound reactivity.
+// SetHardwareMic controls controller-side autonomous sound reactivity and phone-mic color modes.
 func (e *Engine) SetHardwareMic(ctx context.Context, deviceID string, req driver.MicReq, commit *bool) error {
 	rt, err := e.requireReady(deviceID)
 	if err != nil {
 		return err
 	}
+	rt.mu.Lock()
+	curEff := rt.dev.State.HardwareMic.NativeEffectID
+	inPhone := rt.phoneMicActive || rt.phoneMicPending
+	rt.mu.Unlock()
+
+	wantPhone := (req.NativeEffectID != nil && IsPhoneMicEffect(*req.NativeEffectID)) ||
+		(req.NativeEffectID == nil && (inPhone || IsPhoneMicEffect(curEff)))
+	if wantPhone {
+		return e.setPhoneMic(ctx, rt, req)
+	}
+
+	e.stopSoftEffects(rt)
 	sensOnly := req.SensitivityPct != nil && req.Enabled == nil && req.NativeEffectID == nil && req.PrimaryColor == nil && req.SecondaryColor == nil && req.PaletteID == nil && req.BrightnessPct == nil
 	if sensOnly {
 		cFlag := true
@@ -952,6 +1058,7 @@ func (e *Engine) ProbeRawChannel(ctx context.Context, req ProbeRawChannelRequest
 	if err != nil {
 		return nil, err
 	}
+	e.stopSoftEffects(rt)
 
 	if req.Restore {
 		rt.mu.Lock()

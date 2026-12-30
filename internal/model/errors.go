@@ -6,6 +6,7 @@ import "errors"
 const (
 	ErrBLEAdapterOff        = "BLE_ADAPTER_OFF"
 	ErrBLEPermissionsDenied = "BLE_PERMISSIONS_DENIED"
+	ErrMicPermissionDenied  = "MIC_PERMISSION_DENIED"
 	ErrLANUnavailable       = "LAN_UNAVAILABLE"
 	ErrWLEDHostUnreachable  = "WLED_HOST_UNREACHABLE"
 	ErrWLEDAPConnectFailed  = "WLED_AP_CONNECT_FAILED"
@@ -23,6 +24,7 @@ const (
 var AllErrorCodes = []string{
 	ErrBLEAdapterOff,
 	ErrBLEPermissionsDenied,
+	ErrMicPermissionDenied,
 	ErrLANUnavailable,
 	ErrWLEDHostUnreachable,
 	ErrWLEDAPConnectFailed,
