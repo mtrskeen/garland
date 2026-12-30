@@ -354,10 +354,14 @@ func (d *Driver) SetBrightness(ctx context.Context, pct int) error {
 	if !legacy && (sub == "zengge_unified" || sub == "zengge_symphony" || bleVer >= 5) {
 		err = d.writePayload(ctx, proto.CmdNoResponse, proto.BrightnessUnified(byte(pct), 0), fmt.Sprintf("Яркость %d%% (0x3B 01)", pct))
 	} else {
+		cr, cg, cb := col.R, col.G, col.B
+		if !colororder.IsRGBW(order) {
+			cr, cg, cb = colororder.GammaCorrectRGB(cr, cg, cb)
+		}
 		scale := float64(pct) / 100.0
-		r := byte(math.Round(float64(col.R) * scale))
-		g := byte(math.Round(float64(col.G) * scale))
-		b := byte(math.Round(float64(col.B) * scale))
+		r := byte(math.Round(float64(cr) * scale))
+		g := byte(math.Round(float64(cg) * scale))
+		b := byte(math.Round(float64(cb) * scale))
 		wr, wg, wb := colororder.RemapRGB(order, r, g, b)
 		if legacy {
 			err = d.writePayload(ctx, proto.CmdNoResponse, proto.LegacyRGB(wr, wg, wb), fmt.Sprintf("Яркость %d%% (legacy RGB)", pct))

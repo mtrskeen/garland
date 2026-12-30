@@ -952,8 +952,85 @@ func TestFieldFixesPermissionsThrottleCalibrationPastelAndPhoneMic(t *testing.T)
 	mustRPC(t, disp, "device.setHardwareMic", map[string]any{"deviceId": slMAC, "enabled": false})
 	audioMu.Lock()
 	stops := audioStops
+	startsBeforeTweak := audioStarts
 	audioMu.Unlock()
 	if stops < 1 {
 		t.Fatalf("expected audio.Stop() when leaving phone-mic mode, got %d", stops)
+	}
+
+	// Regression 1: tweaking color or sensitivity while phone-mic is OFF must NOT restart AudioRecord or stream 0x09.
+	slDev.ClearWrites()
+	mustRPC(t, disp, "device.setHardwareMic", map[string]any{
+		"deviceId":       slMAC,
+		"primaryColor":   map[string]any{"r": 255, "g": 0, "b": 0},
+		"sensitivityPct": 60,
+	})
+	eng.OnPhoneAudioFrame(950, true)
+	time.Sleep(25 * time.Millisecond)
+	audioMu.Lock()
+	startsAfterTweak := audioStarts
+	audioMu.Unlock()
+	if startsAfterTweak != startsBeforeTweak {
+		t.Fatalf("adjusting color/sensitivity while phone-mic OFF must not call audio.Start(): %d -> %d", startsBeforeTweak, startsAfterTweak)
+	}
+	for _, w := range slDev.Writes() {
+		if len(w.Data) == 13 && w.Data[1] == 0x09 {
+			t.Fatalf("unexpected 0x09 frame streamed while phone-mic is OFF: % X", w.Data)
+		}
+	}
+
+	// Regression 2: OnMicPermissionResult(true) failing audio.Start() must clear phoneMicPending
+	// so stopping phone-mic on another device still calls audio.Stop().
+	slMAC2 := "02:00:57:00:00:23"
+	slDev2 := &transport.VirtualBLEDevice{
+		ScanEvent: transport.BLEScanEvent{
+			MAC:        slMAC2,
+			Name:       "SL-Fairy-2",
+			RSSI:       -64,
+			ScanRecord: []byte{0x02, 0x01, 0x06, 0x06, 0xFF, 0x15, 0x35, 0x01, 0x02, 0x04},
+		},
+		MTU: 64,
+		Services: []model.GattService{{
+			UUID: slproto.ServiceUUID,
+			Chars: []model.GattChar{
+				{UUID: slproto.WriteCharUUID, Props: []string{"W", "WNR"}},
+				{UUID: slproto.NotifyCharUUID, Props: []string{"N"}, Desc: []string{"2902"}},
+			},
+		}},
+	}
+	ble.AddDevice(slDev2)
+	mustRPC(t, disp, "discovery.startScan", map[string]any{"includeUnknown": false})
+	mustRPC(t, disp, "discovery.stopScan", nil)
+	mustRPC(t, disp, "device.add", map[string]any{"address": slMAC2})
+
+	audioMu.Lock()
+	audioPermErr = true
+	audioMu.Unlock()
+	_, _, _ = callRPC(t, disp, "device.setHardwareMic", map[string]any{
+		"deviceId":       slMAC,
+		"enabled":        true,
+		"nativeEffectId": model.PhoneMicStrobe,
+	})
+	// Keep audio.Start() failing when permission result arrives (e.g. mic busy).
+	eng.OnMicPermissionResult(true)
+
+	// Now allow audio.Start() on device B, enable and disable phone-mic, and verify audio.Stop() fires.
+	audioMu.Lock()
+	audioPermErr = false
+	audioMu.Unlock()
+	mustRPC(t, disp, "device.setHardwareMic", map[string]any{
+		"deviceId":       slMAC2,
+		"enabled":        true,
+		"nativeEffectId": model.PhoneMicPulse,
+	})
+	audioMu.Lock()
+	stopsBeforeB := audioStops
+	audioMu.Unlock()
+	mustRPC(t, disp, "device.setHardwareMic", map[string]any{"deviceId": slMAC2, "enabled": false})
+	audioMu.Lock()
+	stopsAfterB := audioStops
+	audioMu.Unlock()
+	if stopsAfterB <= stopsBeforeB {
+		t.Fatalf("expected audio.Stop() after device B exits phone-mic (stale pending on A must be cleared): before=%d after=%d", stopsBeforeB, stopsAfterB)
 	}
 }

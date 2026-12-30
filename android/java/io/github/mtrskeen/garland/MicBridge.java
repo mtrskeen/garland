@@ -67,7 +67,7 @@ public final class MicBridge {
             }
             int frameSamples = Math.max(256, sampleRate / 20); // ~50 ms window (~20 Hz)
             int bufBytes = Math.max(minBuf, frameSamples * 4);
-            AudioRecord rec;
+            AudioRecord rec = null;
             try {
                 rec = new AudioRecord(
                     MediaRecorder.AudioSource.MIC,
@@ -82,8 +82,14 @@ public final class MicBridge {
                 }
                 rec.startRecording();
             } catch (SecurityException se) {
+                if (rec != null) {
+                    try { rec.release(); } catch (Exception ignored) {}
+                }
                 return "ERROR:MIC_PERMISSION_DENIED:" + se.getMessage();
             } catch (Exception e) {
+                if (rec != null) {
+                    try { rec.release(); } catch (Exception ignored) {}
+                }
                 return "ERROR:UNSUPPORTED_CAPABILITY:" + e.getMessage();
             }
 

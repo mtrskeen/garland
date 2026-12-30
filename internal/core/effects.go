@@ -257,14 +257,16 @@ func (e *Engine) setPhoneMic(ctx context.Context, rt *deviceRuntime, req driver.
 	rt.dev.State.HardwareMic = mic
 	rt.mu.Unlock()
 
-	if !mic.Enabled && req.Enabled != nil {
-		e.stopSoftEffects(rt)
-		rt.mu.Lock()
-		rt.dev.State.HardwareMic.Enabled = false
-		if rt.dev.State.ActiveMode == model.ModeHardwareMic {
-			rt.dev.State.ActiveMode = model.ModeColor
+	if !mic.Enabled {
+		if req.Enabled != nil {
+			e.stopSoftEffects(rt)
+			rt.mu.Lock()
+			rt.dev.State.HardwareMic.Enabled = false
+			if rt.dev.State.ActiveMode == model.ModeHardwareMic {
+				rt.dev.State.ActiveMode = model.ModeColor
+			}
+			rt.mu.Unlock()
 		}
-		rt.mu.Unlock()
 		e.emitState(rt)
 		return nil
 	}
@@ -339,6 +341,18 @@ func (e *Engine) OnMicPermissionResult(granted bool) {
 	}
 	if audio != nil {
 		if err := audio.Start(); err != nil {
+			for _, rt := range pending {
+				rt.mu.Lock()
+				rt.phoneMicPending = false
+				rt.phoneMicActive = false
+				rt.dev.State.HardwareMic.Enabled = false
+				if rt.dev.State.ActiveMode == model.ModeHardwareMic {
+					rt.dev.State.ActiveMode = model.ModeColor
+				}
+				rt.mu.Unlock()
+				e.emitState(rt)
+			}
+			e.maybeStopAudioCapture()
 			return
 		}
 	}
