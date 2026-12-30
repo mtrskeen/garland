@@ -1,0 +1,17 @@
+# Build & Android outputs
+*.apk
+*.aab
+*.aar
+*.idsig
+*.keystore
+*.jks
+local.properties
+.gradle/
+build/
+bin/
+dist/
+# Downloaded third-party APKs & decompiled dumps (never commit copyrighted binaries)
+reverse/apks/
+reverse/decompiled/
+*.dex
+*.so
