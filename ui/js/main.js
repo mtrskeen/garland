@@ -170,10 +170,17 @@
     B.on('bridge.ready', function () {
       if (forceSim) return;
       booted = true;
-      if (G.sim) G.sim.setDiag(false);
+      if (G.sim) {
+        if (typeof G.sim.stop === 'function') G.sim.stop();
+        else G.sim.setDiag(false);
+      }
       S.s.simulator = false;
       S.s.sheet = null;
       S.s.stack = [{ screen: 'home' }];
+      S.s.scan = { found: [], scanning: false, error: null, adding: {} };
+      S.s.diag = { deviceId: null, frames: [], paused: false, dump: null, busy: false };
+      S.s.partial = {};
+      S.s.groupState = {};
       go();
     });
     setTimeout(function () {

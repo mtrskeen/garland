@@ -18,6 +18,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Android networking bridge for WLED controllers:
@@ -35,10 +36,13 @@ public final class WledNetBridge {
     private final NsdManager nsd;
     private final ExecutorService resolveExec = Executors.newSingleThreadExecutor();
 
+    private final Object apLock = new Object();
     private volatile NativeCore core;
     private volatile WifiManager.MulticastLock multicastLock;
     private volatile NsdManager.DiscoveryListener discoveryListener;
     private volatile ConnectivityManager.NetworkCallback apCallback;
+    private volatile AtomicBoolean apCancelled;
+    private volatile CountDownLatch apLatch;
     private volatile Network apNetwork;
     private volatile String activeApSsid = "";
 
@@ -193,16 +197,27 @@ public final class WledNetBridge {
             .build();
 
         CountDownLatch latch = new CountDownLatch(1);
+        AtomicBoolean cancelled = new AtomicBoolean(false);
         final Network[] bound = new Network[1];
         final boolean[] unavailable = new boolean[1];
 
         ConnectivityManager.NetworkCallback cb = new ConnectivityManager.NetworkCallback() {
             @Override
             public void onAvailable(Network network) {
-                bound[0] = network;
-                apNetwork = network;
-                activeApSsid = cleanSsid;
-                cm.bindProcessToNetwork(network);
+                boolean reject = false;
+                synchronized (apLock) {
+                    if (cancelled.get() || apCallback != this) {
+                        reject = true;
+                    } else {
+                        bound[0] = network;
+                        apNetwork = network;
+                        activeApSsid = cleanSsid;
+                        cm.bindProcessToNetwork(network);
+                    }
+                }
+                if (reject) {
+                    try { cm.unregisterNetworkCallback(this); } catch (Exception ignored) {}
+                }
                 latch.countDown();
             }
 
@@ -214,10 +229,16 @@ public final class WledNetBridge {
 
             @Override
             public void onLost(Network network) {
-                if (network.equals(apNetwork)) {
-                    cm.bindProcessToNetwork(null);
-                    apNetwork = null;
-                    activeApSsid = "";
+                boolean lostActive = false;
+                synchronized (apLock) {
+                    if (network.equals(apNetwork)) {
+                        cm.bindProcessToNetwork(null);
+                        apNetwork = null;
+                        activeApSsid = "";
+                        lostActive = true;
+                    }
+                }
+                if (lostActive) {
                     NativeCore c = core;
                     if (c != null) {
                         c.nativeOnLanState(isWifiAvailable() ? "wifi" : "unavailable", "", "");
@@ -226,23 +247,40 @@ public final class WledNetBridge {
             }
         };
 
-        apCallback = cb;
+        synchronized (apLock) {
+            apCancelled = cancelled;
+            apLatch = latch;
+            apCallback = cb;
+        }
         try {
-            cm.requestNetwork(req, cb, 20000);
+            // Bounded strictly below Go RPC timeout (25s) and UI Bridge timeout (30s).
+            cm.requestNetwork(req, cb, 18000);
         } catch (Exception e) {
-            apCallback = null;
+            synchronized (apLock) {
+                cancelled.set(true);
+                if (apCallback == cb) apCallback = null;
+                if (apLatch == latch) apLatch = null;
+            }
             return "ERROR:WLED_AP_CONNECT_FAILED:" + e.getMessage();
         }
 
         try {
-            latch.await(22, TimeUnit.SECONDS);
+            latch.await(19, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            cancelled.set(true);
             disconnectAp();
             return "ERROR:WLED_AP_CONNECT_FAILED:Interrupted";
         }
 
-        if (unavailable[0] || bound[0] == null) {
+        boolean ok;
+        synchronized (apLock) {
+            ok = !cancelled.get() && !unavailable[0] && bound[0] != null && apNetwork != null;
+            if (!ok) {
+                cancelled.set(true);
+            }
+        }
+        if (!ok) {
             disconnectAp();
             return "ERROR:WLED_AP_CONNECT_FAILED:Could not join " + cleanSsid;
         }
@@ -255,22 +293,35 @@ public final class WledNetBridge {
     }
 
     public void disconnectAp() {
-        if (cm != null) {
-            try {
-                cm.bindProcessToNetwork(null);
-            } catch (Exception ignored) {
+        ConnectivityManager.NetworkCallback cb;
+        CountDownLatch l;
+        synchronized (apLock) {
+            AtomicBoolean canc = apCancelled;
+            if (canc != null) {
+                canc.set(true);
             }
-            ConnectivityManager.NetworkCallback cb = apCallback;
+            l = apLatch;
+            apLatch = null;
+            cb = apCallback;
             apCallback = null;
-            if (cb != null) {
+            apNetwork = null;
+            activeApSsid = "";
+            if (cm != null) {
                 try {
-                    cm.unregisterNetworkCallback(cb);
+                    cm.bindProcessToNetwork(null);
                 } catch (Exception ignored) {
                 }
             }
         }
-        apNetwork = null;
-        activeApSsid = "";
+        if (l != null) {
+            l.countDown();
+        }
+        if (cm != null && cb != null) {
+            try {
+                cm.unregisterNetworkCallback(cb);
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     public void shutdown() {

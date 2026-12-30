@@ -690,7 +690,12 @@
   function connectAp(p) {
     var ssid = String(p.ssid || '').trim();
     var d = p.deviceId ? world.devices[p.deviceId] : null;
-    if (d) { joinAp(d, ssid || d.state.transportMeta.apSsid); return { ip: '4.3.2.1', added: false, device: publicDevice(d) }; }
+    if (d) {
+      var targetSsid = ssid || d.state.transportMeta.apSsid;
+      if (d.config && d.config.wledConn) d.config.wledConn.apSsid = targetSsid;
+      joinAp(d, targetSsid);
+      return { ip: '4.3.2.1', added: false, device: publicDevice(d) };
+    }
     var id = AP_OK[ssid];
     if (!id) throw err('WLED_AP_CONNECT_FAILED', 'Точка доступа не найдена');
     var added = false;
@@ -724,7 +729,8 @@
     } else {
       var savedLan = d._lanMeta || {};
       var host = c.host || savedLan.host || '';
-      var ip = /^[0-9.]+$/.test(host) ? host : (m.wledMode === 'ap' ? (savedLan.ip || '') : (m.ip || savedLan.ip || ''));
+      var sameHost = !host || host === savedLan.host;
+      var ip = /^[0-9.]+$/.test(host) ? host : (m.wledMode === 'ap' ? (sameHost ? (savedLan.ip || '') : '') : (m.ip || (sameHost ? savedLan.ip : '') || ''));
       if (host && d.config && d.config.wledConn) d.config.wledConn.host = host;
       d.state.transportMeta = { kind: 'wifi', ip: ip, host: host, ws: scenario.lan === 'on' && !!(ip || host) };
       d.state.connection = scenario.lan === 'on' && !!(ip || host) ? 'ready' : 'unreachable_lan';
@@ -1033,6 +1039,7 @@
       else event('ble.adapterState', { adapter: bleState() });
     },
     setDiag: function (on) { diagOn = !!on; },
+    stop: function () { stopScan(); diagOn = false; },
     frames: function () { return frames.slice(); }
   };
 })(window.G = window.G || {});

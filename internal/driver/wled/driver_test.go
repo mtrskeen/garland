@@ -422,4 +422,39 @@ func TestWLEDDriverFullLifecycleCfgAndWS(t *testing.T) {
 	if !ok || dump.Schema != "garland.wledDump/1" || dump.Cfg == nil || len(dump.Info) == 0 {
 		t.Fatalf("unexpected WledDump: %+v", dumpAny)
 	}
+
+	// Regression test: switching WLED from 4-channel RGBW (RWGB) back to 3-channel RGB (GRB)
+	// must explicitly clear rgbw=false and swap=0 in /json/cfg and clear SupportsWhite.
+	rgbwOrder := "RWGB"
+	if err := drv.ApplyConfig(ctx, model.ConfigPatch{ColorOrder: &rgbwOrder}); err != nil {
+		t.Fatalf("ApplyConfig RWGB: %v", err)
+	}
+	if !dev.Caps.SupportsWhite {
+		t.Fatalf("expected SupportsWhite=true for RWGB")
+	}
+	rgb3Order := "GRB"
+	if err := drv.ApplyConfig(ctx, model.ConfigPatch{ColorOrder: &rgb3Order}); err != nil {
+		t.Fatalf("ApplyConfig GRB: %v", err)
+	}
+	if dev.Caps.SupportsWhite {
+		t.Fatalf("expected SupportsWhite=false after switching back to GRB")
+	}
+	srv.mu.Lock()
+	lastCfg := srv.cfgPosts[len(srv.cfgPosts)-1]
+	srv.mu.Unlock()
+	lastIns0 := lastCfg["hw"].(map[string]any)["led"].(map[string]any)["ins"].([]any)[0].(map[string]any)
+	if lastIns0["rgbw"] != false || int(lastIns0["swap"].(float64)) != 0 || int(lastIns0["order"].(float64)) != 0 {
+		t.Fatalf("expected rgbw=false, swap=0, order=0 on RGBW->RGB switch, got %+v", lastIns0)
+	}
+
+	// Switching wledConn mode from LAN to AP must stop the live WebSocket loop.
+	if err := drv.ApplyConfig(ctx, model.ConfigPatch{WledConn: &model.WledConnConfig{Mode: "ap", ApSsid: "WLED-AP"}}); err != nil {
+		t.Fatalf("ApplyConfig mode=ap: %v", err)
+	}
+	drv.mu.Lock()
+	wsStillOpen := drv.ws != nil || drv.wsCancel != nil
+	drv.mu.Unlock()
+	if wsStillOpen {
+		t.Fatalf("expected WS loop to stop when switching WLED mode lan->ap")
+	}
 }

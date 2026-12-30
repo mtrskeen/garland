@@ -372,7 +372,7 @@ func (e *Engine) ProbeWLEDHost(ctx context.Context, rawHost string, add bool) (m
 	if existing != nil {
 		return map[string]any{
 			"added":  false,
-			"device": *existing.dev,
+			"device": existing.snapshot(),
 			"info":   res.Info,
 		}, nil
 	}
@@ -387,7 +387,9 @@ func (e *Engine) ProbeWLEDHost(ctx context.Context, rawHost string, add bool) (m
 	if err := e.persistDevices(); err != nil {
 		return nil, model.NewError(model.ErrGATTWriteFailed, err.Error())
 	}
-	if err := rt.drv.Connect(ctx); err != nil {
+	if err := rt.queue.EnqueueOrdered(ctx, func(c context.Context) error {
+		return rt.drv.Connect(c)
+	}); err != nil {
 		return nil, err
 	}
 	return map[string]any{
@@ -404,9 +406,6 @@ func (e *Engine) ConnectWLEDAP(ctx context.Context, deviceID, ssid, passphrase s
 	if ssid == "" {
 		ssid = wled.DefaultAPSSID
 	}
-	if passphrase == "" {
-		passphrase = wled.DefaultAPPass
-	}
 
 	// Mark any other AP WLED disconnected since Android holds one AP specifier at a time.
 	e.mu.RLock()
@@ -418,10 +417,13 @@ func (e *Engine) ConnectWLEDAP(ctx context.Context, deviceID, ssid, passphrase s
 			return nil, model.NewError(model.ErrDeviceNotFound, "device not found")
 		}
 		existing.mu.Lock()
-		if existing.dev.Config.WledConn != nil && existing.dev.Config.WledConn.ApPassphrase != "" && passphrase == wled.DefaultAPPass {
+		if passphrase == "" && existing.dev.Config.WledConn != nil && existing.dev.Config.WledConn.ApPassphrase != "" {
 			passphrase = existing.dev.Config.WledConn.ApPassphrase
 		}
 		existing.mu.Unlock()
+	}
+	if passphrase == "" {
+		passphrase = wled.DefaultAPPass
 	}
 	var disconnEvents []struct {
 		id string
@@ -518,7 +520,9 @@ func (e *Engine) ConnectWLEDAP(ctx context.Context, deviceID, ssid, passphrase s
 		}
 	}
 
-	if err := target.drv.Connect(ctx); err != nil {
+	if err := target.queue.EnqueueOrdered(ctx, func(c context.Context) error {
+		return target.drv.Connect(c)
+	}); err != nil {
 		return nil, model.NewError(model.ErrWLEDAPConnectFailed, err.Error())
 	}
 	_ = e.persistDevices()
@@ -562,9 +566,8 @@ func (e *Engine) OpenWLEDNativeSettings(deviceID string) (map[string]any, error)
 	if err != nil {
 		return nil, err
 	}
-	if rt.dev.Family != model.FamilyWLED {
-		return nil, model.NewError(model.ErrUnsupportedCap, "native /settings is only available for WLED")
-	}
+	rt.mu.Lock()
+	fam := rt.dev.Family
 	host := ""
 	if rt.dev.State.TransportMeta != nil {
 		host = rt.dev.State.TransportMeta.IP
@@ -578,6 +581,10 @@ func (e *Engine) OpenWLEDNativeSettings(deviceID string) (map[string]any, error)
 		} else {
 			host = rt.dev.Config.WledConn.Host
 		}
+	}
+	rt.mu.Unlock()
+	if fam != model.FamilyWLED {
+		return nil, model.NewError(model.ErrUnsupportedCap, "native /settings is only available for WLED")
 	}
 	if host == "" {
 		return nil, model.NewError(model.ErrWLEDHostUnreachable, "WLED address is empty")
@@ -1261,10 +1268,12 @@ func (e *Engine) SaveFavorite(name string, target model.FavoriteTarget) (model.F
 		bri := 70
 		if len(g.Members) > 0 {
 			if rt := e.devices[g.Members[0]]; rt != nil {
+				rt.mu.Lock()
 				if rt.dev.State.GroupPreset != "" {
 					presetID = rt.dev.State.GroupPreset
 				}
 				bri = rt.dev.State.Brightness
+				rt.mu.Unlock()
 			}
 		}
 		preview := []string{"#ffb56b", "#ff9a4d", "#ffcf8f"}
@@ -1536,13 +1545,21 @@ func (e *Engine) findWLEDByIDOrIPLocked(id, ip, host string) *deviceRuntime {
 		return rt
 	}
 	for _, rt := range e.devices {
-		if rt.dev.Family != model.FamilyWLED || rt.dev.State.TransportMeta == nil {
+		rt.mu.Lock()
+		isWled := rt.dev.Family == model.FamilyWLED && rt.dev.State.TransportMeta != nil
+		var tmIP, tmHost string
+		if isWled {
+			tmIP = rt.dev.State.TransportMeta.IP
+			tmHost = rt.dev.State.TransportMeta.Host
+		}
+		rt.mu.Unlock()
+		if !isWled {
 			continue
 		}
-		if ip != "" && rt.dev.State.TransportMeta.IP == ip {
+		if ip != "" && tmIP == ip {
 			return rt
 		}
-		if host != "" && strings.EqualFold(rt.dev.State.TransportMeta.Host, host) {
+		if host != "" && strings.EqualFold(tmHost, host) {
 			return rt
 		}
 	}

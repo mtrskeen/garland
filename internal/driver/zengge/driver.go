@@ -277,7 +277,7 @@ func (d *Driver) parseStatePayload(payload []byte) {
 			d.dev.State.Scene.SceneID = fmt.Sprintf("n%d", st81.ModeType)
 		}
 		d.dev.State.LastSeenMs = time.Now().UnixMilli()
-		st := d.dev.State
+		st := d.dev.State.Clone()
 		d.mu.Unlock()
 		if d.hooks.OnStateChanged != nil {
 			d.hooks.OnStateChanged(d.dev.ID, st)
@@ -288,7 +288,7 @@ func (d *Driver) parseStatePayload(payload []byte) {
 		d.mu.Lock()
 		d.dev.State.Power = payload[6] == 0x23
 		d.dev.State.LastSeenMs = time.Now().UnixMilli()
-		st := d.dev.State
+		st := d.dev.State.Clone()
 		d.mu.Unlock()
 		if d.hooks.OnStateChanged != nil {
 			d.hooks.OnStateChanged(d.dev.ID, st)
@@ -377,14 +377,22 @@ func (d *Driver) SetBrightness(ctx context.Context, pct int) error {
 func (d *Driver) SetColor(ctx context.Context, r, g, b byte, _ int) error {
 	d.mu.Lock()
 	legacy := d.legacy
+	sub := d.dev.SubProtocol
+	bleVer := d.bleVer
 	order := d.dev.Config.ColorOrder
 	pct := d.dev.State.Brightness
 	d.mu.Unlock()
 
-	scale := float64(clampInt(pct, 1, 100)) / 100.0
-	sr := byte(math.Round(float64(r) * scale))
-	sg := byte(math.Round(float64(g) * scale))
-	sb := byte(math.Round(float64(b) * scale))
+	// Unified/Symphony (bleVer >= 5) use dedicated hardware brightness (0x3B 0x01);
+	// do not software-scale RGB on those models to avoid double-dimming.
+	sr, sg, sb := r, g, b
+	hasHwBrightness := !legacy && (sub == "zengge_unified" || sub == "zengge_symphony" || bleVer >= 5)
+	if !hasHwBrightness {
+		scale := float64(clampInt(pct, 1, 100)) / 100.0
+		sr = byte(math.Round(float64(r) * scale))
+		sg = byte(math.Round(float64(g) * scale))
+		sb = byte(math.Round(float64(b) * scale))
+	}
 	wr, wg, wb := colororder.RemapRGB(order, sr, sg, sb)
 
 	var payload []byte
@@ -684,30 +692,36 @@ func (d *Driver) RestoreState(ctx context.Context, saved model.DeviceState) erro
 }
 
 func (d *Driver) CaptureDump(ctx context.Context) (any, error) {
-	if d.dev.State.Connection == model.ConnReady {
+	d.mu.Lock()
+	ready := d.dev.State.Connection == model.ConnReady
+	mtu := d.mtu
+	id, name, fam, sub, mod := d.dev.ID, d.dev.Name, d.dev.Family, d.dev.SubProtocol, d.dev.Model
+	d.mu.Unlock()
+
+	if ready {
 		_ = d.QueryState(ctx)
 	}
-	gatt, err := d.ble.InspectGatt(ctx, d.dev.ID)
+	gatt, err := d.ble.InspectGatt(ctx, id)
 	if err != nil || gatt == nil {
-		gatt = &model.GattTree{MTU: d.mtu, Services: []model.GattService{}}
+		gatt = &model.GattTree{MTU: mtu, Services: []model.GattService{}}
 	}
-	adv := model.AdvInfoDiag{MAC: d.dev.ID, Name: d.dev.Name, CompanyID: "0x5A50", ServiceData: "—", ManufacturerData: "—"}
+	adv := model.AdvInfoDiag{MAC: id, Name: name, CompanyID: "0x5A50", ServiceData: "—", ManufacturerData: "—"}
 	if d.advDiag != nil {
 		adv = *d.advDiag
 	}
 	var frames []model.DiagFrame
 	if d.frames != nil {
-		frames = d.frames.ForDevice(d.dev.ID, 50)
+		frames = d.frames.ForDevice(id, 50)
 	}
 	return model.BleDump{
 		Schema:     "garland.gattDump/1",
 		CapturedAt: time.Now().UTC().Format(time.RFC3339),
 		Device: model.BleDumpDevice{
-			ID:          d.dev.ID,
-			Name:        d.dev.Name,
-			Family:      d.dev.Family,
-			SubProtocol: d.dev.SubProtocol,
-			Model:       d.dev.Model,
+			ID:          id,
+			Name:        name,
+			Family:      fam,
+			SubProtocol: sub,
+			Model:       mod,
 		},
 		Advertisement: adv,
 		Gatt:          *gatt,

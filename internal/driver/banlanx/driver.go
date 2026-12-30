@@ -256,9 +256,9 @@ func (d *Driver) onNotify(_ string, data []byte) {
 		}
 		d.mu.Lock()
 		d.scChunks = nil
+		hasWhite := strings.EqualFold(d.dev.Model, "SP617E") || (sub == "banlanx_gen2" && d.dev.Caps.SupportsWhite)
 		d.mu.Unlock()
 
-		hasWhite := strings.EqualFold(d.dev.Model, "SP617E") || sub == "banlanx_gen2" && d.dev.Caps.SupportsWhite
 		st2, err := proto.ParseGen2Status(payload, hasWhite)
 		if err != nil {
 			return
@@ -288,7 +288,8 @@ func (d *Driver) onNotify(_ string, data []byte) {
 			d.dev.State.Scene.SceneID = fmt.Sprintf("n%d", st2.Effect)
 			d.dev.State.HardwareMic.Enabled = false
 		}
-		d.dev.Config.ColorOrder = colororder.FromBanlanXCode(st2.ChipOrder)
+		want4 := colororder.ChannelCount(d.dev.Config.ColorOrder, d.dev.Config.LightType) == 4
+		d.dev.Config.ColorOrder = colororder.Normalize(colororder.FromBanlanXCode(st2.ChipOrder), want4)
 		d.dev.State.LastSeenMs = time.Now().UnixMilli()
 		st := d.dev.State.Clone()
 		cfg := d.dev.Config
@@ -874,30 +875,36 @@ func (d *Driver) RestoreState(ctx context.Context, saved model.DeviceState) erro
 }
 
 func (d *Driver) CaptureDump(ctx context.Context) (any, error) {
-	if d.dev.State.Connection == model.ConnReady {
+	d.mu.Lock()
+	ready := d.dev.State.Connection == model.ConnReady
+	mtu := d.mtu
+	id, name, fam, sub, mod := d.dev.ID, d.dev.Name, d.dev.Family, d.dev.SubProtocol, d.dev.Model
+	d.mu.Unlock()
+
+	if ready {
 		_ = d.QueryState(ctx)
 	}
-	gatt, err := d.ble.InspectGatt(ctx, d.dev.ID)
+	gatt, err := d.ble.InspectGatt(ctx, id)
 	if err != nil || gatt == nil {
-		gatt = &model.GattTree{MTU: d.mtu, Services: []model.GattService{}}
+		gatt = &model.GattTree{MTU: mtu, Services: []model.GattService{}}
 	}
-	adv := model.AdvInfoDiag{MAC: d.dev.ID, Name: d.dev.Name, CompanyID: "0x5053", ServiceData: "—", ManufacturerData: "—"}
+	adv := model.AdvInfoDiag{MAC: id, Name: name, CompanyID: "0x5053", ServiceData: "—", ManufacturerData: "—"}
 	if d.advDiag != nil {
 		adv = *d.advDiag
 	}
 	var frames []model.DiagFrame
 	if d.frames != nil {
-		frames = d.frames.ForDevice(d.dev.ID, 50)
+		frames = d.frames.ForDevice(id, 50)
 	}
 	return model.BleDump{
 		Schema:     "garland.gattDump/1",
 		CapturedAt: time.Now().UTC().Format(time.RFC3339),
 		Device: model.BleDumpDevice{
-			ID:          d.dev.ID,
-			Name:        d.dev.Name,
-			Family:      d.dev.Family,
-			SubProtocol: d.dev.SubProtocol,
-			Model:       d.dev.Model,
+			ID:          id,
+			Name:        name,
+			Family:      fam,
+			SubProtocol: sub,
+			Model:       mod,
 		},
 		Advertisement: adv,
 		Gatt:          *gatt,

@@ -353,10 +353,14 @@
       var typed = el ? el.value.trim() : '';
       var c = wledConn();
       var ssid = typed || c.apSsid || (d.state.transportMeta && d.state.transportMeta.apSsid) || 'WLED-AP';
+      /* Avoid firing a concurrent device.setConfig before joinAp: setConfig emits stateChanged
+         with connection='disconnected', which would race with joinAp's connecting state.
+         Both Go core and simulator persist apSsid directly inside wled.connectAp. */
       if (typed && typed !== c.apSsid) {
         c.apSsid = typed;
+        d.config = d.config || {};
+        d.config.wledConn = c;
         if (d.state && d.state.transportMeta) d.state.transportMeta.apSsid = typed;
-        setConfig({ wledConn: c });
       }
       G.screens.home.joinAp(d, ssid);
     },

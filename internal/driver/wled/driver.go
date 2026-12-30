@@ -1096,8 +1096,21 @@ func (d *Driver) ApplyConfig(ctx context.Context, patch model.ConfigPatch) error
 		}
 	}
 
+	var modeChanged bool
 	d.mu.Lock()
+	if patch.WledConn != nil {
+		prevMode := "lan"
+		if d.dev.Config.WledConn != nil && d.dev.Config.WledConn.Mode != "" {
+			prevMode = d.dev.Config.WledConn.Mode
+		}
+		if patch.WledConn.Mode != prevMode {
+			modeChanged = true
+		}
+	}
 	d.dev.Config = cfg
+	if patch.ColorOrder != nil {
+		d.dev.Caps.SupportsWhite = colororder.IsRGBW(cfg.ColorOrder)
+	}
 	if d.dev.Info != nil && patch.LEDCount != nil {
 		d.dev.Info.LEDs = cfg.LEDCount
 	}
@@ -1105,6 +1118,9 @@ func (d *Driver) ApplyConfig(ctx context.Context, patch model.ConfigPatch) error
 		d.applyWledConnMetaLocked(patch.WledConn)
 	}
 	d.mu.Unlock()
+	if modeChanged {
+		d.stopWSLoop()
+	}
 	return nil
 }
 
@@ -1171,10 +1187,8 @@ func (d *Driver) postCfg(ctx context.Context, cfg model.DeviceConfig) error {
 	}
 	first["len"] = cfg.LEDCount
 	first["order"] = rgbCode
-	if isRGBW {
-		first["rgbw"] = true
-		first["swap"] = swap
-	}
+	first["rgbw"] = isRGBW
+	first["swap"] = swap
 	ins[0] = first
 	led["ins"] = ins
 

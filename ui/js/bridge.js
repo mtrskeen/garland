@@ -34,6 +34,7 @@
   /* UI-side coalescing window; the native queue additionally honours each device's minWriteIntervalMs. */
   var COALESCE_MS = 50;
   var TIMEOUT_MS = 10000;
+  var METHOD_TIMEOUTS = { 'wled.connectAp': 30000 };
 
   var transport = null;
   var pending = {};
@@ -97,12 +98,13 @@
         return;
       }
       var id = 'req_' + (++seq);
+      var timeoutMs = METHOD_TIMEOUTS[method] || TIMEOUT_MS;
       pending[id] = {
         resolve: resolve, reject: reject,
         timer: setTimeout(function () {
           delete pending[id];
           reject({ code: 'GATT_TIMEOUT', message: method });
-        }, TIMEOUT_MS)
+        }, timeoutMs)
       };
       stats.sent++;
       transport.send(JSON.stringify({ id: id, method: method, params: params || {} }));

@@ -315,10 +315,12 @@ func TestEndToEndAllFourDriversWizardGroupsAndPersistence(t *testing.T) {
 	apData := mustRPC(t, disp, "wled.connectAp", map[string]any{"ssid": "WLED-AP", "passphrase": "wled1234", "add": true})
 	wledID := apData["device"].(map[string]any)["id"].(string)
 
-	// --- Test Zengge software colorOrder permutation (GRB) & hardware mic 0x27 ---
+	// --- Test Zengge software colorOrder permutation (GRB), no double-dimming & hardware mic 0x27 ---
 	mustRPC(t, disp, "device.setConfig", map[string]any{"deviceId": "02:00:5A:00:00:01", "colorOrder": "GRB", "ledCount": 150})
 	zgDev.ClearWrites()
-	mustRPC(t, disp, "device.setBrightness", map[string]any{"deviceId": "02:00:5A:00:00:01", "pct": 100, "commit": true})
+	// Set brightness to 50% (hardware 0x3B 01), then set logical Red (255,0,0).
+	// Symphony/Unified must NOT double-dim RGB in 0x31: wire GRB must still receive (0, 255, 0)!
+	mustRPC(t, disp, "device.setBrightness", map[string]any{"deviceId": "02:00:5A:00:00:01", "pct": 50, "commit": true})
 	mustRPC(t, disp, "device.setColor", map[string]any{"deviceId": "02:00:5A:00:00:01", "r": 255, "g": 0, "b": 0, "commit": true})
 	mustRPC(t, disp, "device.setHardwareMic", map[string]any{"deviceId": "02:00:5A:00:00:01", "enabled": true, "nativeEffectId": 1, "sensitivityPct": 80})
 

@@ -257,19 +257,37 @@ func (n *androidNet) StopMDNS() error {
 	return nil
 }
 
-func (n *androidNet) ConnectAP(_ context.Context, ssid, passphrase string) (string, error) {
-	cs := C.CString(ssid)
-	cp := C.CString(passphrase)
-	defer C.free(unsafe.Pointer(cs))
-	defer C.free(unsafe.Pointer(cp))
-	res := takeCString(C.garland_java_net_connect_ap(cs, cp))
-	if err := parseJavaError(res, model.ErrWLEDAPConnectFailed); err != nil {
-		return "", err
+func (n *androidNet) ConnectAP(ctx context.Context, ssid, passphrase string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", model.NewError(model.ErrWLEDAPConnectFailed, err.Error())
 	}
-	if res == "" {
-		return "4.3.2.1", nil
+	type apRes struct {
+		ip  string
+		err error
 	}
-	return res, nil
+	ch := make(chan apRes, 1)
+	go func() {
+		cs := C.CString(ssid)
+		cp := C.CString(passphrase)
+		defer C.free(unsafe.Pointer(cs))
+		defer C.free(unsafe.Pointer(cp))
+		res := takeCString(C.garland_java_net_connect_ap(cs, cp))
+		if err := parseJavaError(res, model.ErrWLEDAPConnectFailed); err != nil {
+			ch <- apRes{err: err}
+			return
+		}
+		if res == "" {
+			res = "4.3.2.1"
+		}
+		ch <- apRes{ip: res}
+	}()
+	select {
+	case r := <-ch:
+		return r.ip, r.err
+	case <-ctx.Done():
+		C.garland_java_net_disconnect_ap()
+		return "", model.NewError(model.ErrWLEDAPConnectFailed, ctx.Err().Error())
+	}
 }
 
 func (n *androidNet) DisconnectAP(_ context.Context) error {
@@ -387,7 +405,11 @@ func Java_io_github_mtrskeen_garland_NativeCore_nativeHandleRequest(env *C.JNIEn
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		timeout := 15 * time.Second
+		if strings.Contains(reqStr, `"wled.connectAp"`) {
+			timeout = 25 * time.Second
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		resp := disp.HandleJSON(ctx, reqStr)
 		cs := C.CString(resp)
