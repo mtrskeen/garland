@@ -42,10 +42,13 @@
      controller or reorders channels in software when the controller cannot store them. */
   function stripBlock(d) {
     var cfg = d.config || {}, opt = d.configOptions || {}, r = ledRange(d), ready = d.state.connection === 'ready';
-    var order = cfg.colorOrder || 'RGB', manual = S.s.ui.manualProfile;
+    var order = normalizeColorOrder(cfg.colorOrder || 'RGB', channelCount(d) === 4), manual = S.s.ui.manualProfile;
     var html = '<div class="sheet-section"><h3>' + t('set.strip') + '</h3>';
     html += '<div class="profile-card"><div class="profile-now"><span class="muted">' + t('set.profile') + '</span><b class="mono">' + esc(order) + '</b>' +
-      '<span class="profile-dots">' + order.split('').map(function (c) { return '<i class="pd pd-' + c.toLowerCase() + '"></i>'; }).join('') + '</span></div>' +
+      '<span class="profile-dots">' + order.split('').map(function (c) {
+        var lc = String(c).toLowerCase();
+        return /^[rgbw]$/.test(lc) ? '<i class="pd pd-' + lc + '"></i>' : '';
+      }).join('') + '</span></div>' +
       '<button class="btn primary block" data-act="profileWizard"' + (ready ? '' : ' disabled') + '>' + icon('bulb', 's') + t('set.profileWizard') + '</button>' +
       '<p class="hint">' + (ready ? t('set.profileHint') : t('set.profileOffline')) + '</p>' +
       '<button class="text-btn" data-act="manualProfile" aria-expanded="' + !!manual + '">' + t('set.profileManual') + icon('down', 's') + '</button>' +
@@ -62,9 +65,22 @@
   var COLORS = { R: '#ff3b30', G: '#34c759', B: '#2f7bff', W: '#f4f1ea' };
   var LOGICAL = { R: { r: 255, g: 0, b: 0 }, G: { r: 0, g: 255, b: 0 }, B: { r: 0, g: 0, b: 255 }, W: { r: 0, g: 0, b: 0, w: 255 } };
 
+  function isRgbwLightType(lt) {
+    return typeof lt === 'string' && /RGBW/i.test(lt);
+  }
   function channelCount(d) {
     var cfg = d.config || {};
-    return /W/.test(cfg.colorOrder || '') || cfg.lightType === 'RGBW' ? 4 : 3;
+    if (cfg.lightType) return isRgbwLightType(cfg.lightType) ? 4 : 3;
+    return /W/i.test(cfg.colorOrder || '') ? 4 : 3;
+  }
+  function normalizeColorOrder(order, want4) {
+    var clean = String(order || 'RGB').toUpperCase().replace(/[^RGBW]/g, '');
+    if (want4) {
+      if (clean.indexOf('W') < 0) clean = (clean.length === 3 ? clean : 'RGB') + 'W';
+      return clean.length === 4 ? clean : 'RGBW';
+    }
+    clean = clean.replace(/W/g, '');
+    return clean.length === 3 ? clean : 'RGB';
   }
   function permutations(list) {
     if (list.length < 2) return [list.join('')];
@@ -106,7 +122,8 @@
     var d = S.s.devices[w.id];
     if (!d) return '';
     var html = head(t('wiz.title'), d.name);
-    var demo = S.s.simulator && w.demoLit ? '<div class="wiz-demo"><span class="orb" style="background:' + esc(w.demoLit) + ';box-shadow:0 0 24px ' + esc(w.demoLit) + '"></span>' + t('wiz.demoLit') + '</div>' : '';
+    var lit = w.demoLit ? U.safeColor(w.demoLit, '') : '';
+    var demo = S.s.simulator && lit ? '<div class="wiz-demo"><span class="orb" style="background:' + lit + ';box-shadow:0 0 24px ' + lit + '"></span>' + t('wiz.demoLit') + '</div>' : '';
     if (w.result) {
       return html + '<div class="wiz"><div class="wiz-step">' + t('wiz.found') + '</div>' +
         '<div class="wiz-result mono">' + esc(w.result) + '</div>' +
@@ -139,11 +156,12 @@
     html += '<div class="sheet-section"><h3>' + t('set.connection') + '</h3>' +
       '<div class="subseg">' + UI.seg([{ id: 'lan', label: t('set.connLan') }, { id: 'ap', label: t('set.connAp') }], conn.mode, 'connMode', 'small') + '</div>';
     if (conn.mode === 'ap') {
+      var apBusy = d.state.connection === 'connecting' || d.state.connection === 'ap_connecting';
       html += '<div class="field"><label for="apSsid">' + t('set.apSsid') + '</label><input id="apSsid" class="input" data-change="apSsid" value="' + esc(conn.apSsid || 'WLED-AP') + '" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false"></div>' +
         '<p class="hint">' + t('set.apHint') + '</p>' +
         '<div class="actions mt-2">' + (m.apJoined
           ? '<button class="btn ghost" data-act="leaveAp">' + t('set.apLeave') + '</button>'
-          : '<button class="btn primary" data-act="joinAp">' + t('set.apJoin') + '</button>') + '</div>';
+          : '<button class="btn primary" data-act="joinAp"' + (apBusy ? ' disabled' : '') + '>' + (apBusy ? t('scan.connecting') : t('set.apJoin')) + '</button>') + '</div>';
     } else {
       html += '<div class="field"><label for="wledAddr">' + t('set.lanHost') + '</label><input id="wledAddr" class="input" data-change="lanHost" value="' + esc(conn.host || '') + '" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"></div>' +
         '<p class="hint">' + t('set.lanHint') + '</p>';
@@ -268,7 +286,7 @@
   function demo(key, value) {
     if (!S.s.simulator) return;
     G.sim.setScenario(key, value);
-    if (key === 'empty') { S.s.sheet = null; S.home(); }
+    if (key === 'empty') S.home();
     setTimeout(function () { S.bootstrap(); }, 30);
   }
   function stepNumber(key, step, range) {
@@ -286,12 +304,18 @@
     wizSave: function () {
       var w = S.s.sheet, d = S.s.devices[w.id];
       d.config = d.config || {};
+      var prevOrder = d.config.colorOrder;
       d.config.colorOrder = w.result;
       w.saved = true;
       B.call('device.setConfig', { deviceId: w.id, colorOrder: w.result }).then(function () {
-        return B.call('device.probeRawChannel', { deviceId: w.id, restore: true });
-      }).then(function () {
-        UI.toast(t('wiz.saved', { order: w.result }));
+        return B.call('device.probeRawChannel', { deviceId: w.id, restore: true }).then(function () {
+          UI.toast(t('wiz.saved', { order: w.result }));
+        });
+      }, function (err) {
+        d.config.colorOrder = prevOrder;
+        S.notify();
+        fail(err);
+        return B.call('device.probeRawChannel', { deviceId: w.id, restore: true }).catch(function () {});
       }).catch(fail);
       S.s.sheet = { kind: 'device', id: w.id };
       S.notify();
@@ -304,7 +328,13 @@
     },
     colorOrder: function (v) { setConfig({ colorOrder: v }); },
     ledCount: function (step) { stepNumber('ledCount', step, ledRange(dev())); },
-    lightType: function (v) { setConfig({ lightType: v }); },
+    lightType: function (v) {
+      var d = dev(), curOrder = (d.config && d.config.colorOrder) || 'RGB';
+      var nextOrder = normalizeColorOrder(curOrder, isRgbwLightType(v));
+      var patch = { lightType: v };
+      if (nextOrder !== curOrder) patch.colorOrder = nextOrder;
+      setConfig(patch);
+    },
     onPower: function (v) { setConfig({ onPowerState: v }); },
     timer: function (i) { var tm = dev().config.timers.slice(); tm[i] = Object.assign({}, tm[i], { enabled: !tm[i].enabled }); setConfig({ timers: tm }); },
     powerLimit: function () { setConfig({ maxPowerMa: dev().config.maxPowerMa > 0 ? 0 : POWER_STEPS[0] }); },
@@ -317,7 +347,19 @@
     udpRecv: function () { var u = Object.assign({}, dev().config.udpSync); u.recv = !u.recv; setConfig({ udpSync: u }); },
     udpSend: function () { var u = Object.assign({}, dev().config.udpSync); u.send = !u.send; setConfig({ udpSync: u }); },
     connMode: function (mode) { var c = wledConn(); c.mode = mode; if (mode === 'ap' && !c.apSsid) c.apSsid = 'WLED-AP'; setConfig({ wledConn: c }); },
-    joinAp: function () { G.screens.home.joinAp(dev()); },
+    joinAp: function () {
+      var d = dev();
+      var el = document.getElementById('apSsid');
+      var typed = el ? el.value.trim() : '';
+      var c = wledConn();
+      var ssid = typed || c.apSsid || (d.state.transportMeta && d.state.transportMeta.apSsid) || 'WLED-AP';
+      if (typed && typed !== c.apSsid) {
+        c.apSsid = typed;
+        if (d.state && d.state.transportMeta) d.state.transportMeta.apSsid = typed;
+        setConfig({ wledConn: c });
+      }
+      G.screens.home.joinAp(d, ssid);
+    },
     leaveAp: function () {
       var d = dev();
       B.call('wled.disconnectAp', { deviceId: d.id }).then(function () {
@@ -330,7 +372,7 @@
         if (S.s.simulator) UI.toast(t('set.nativeSettingsDemo'));
       }).catch(fail);
     },
-    openDiag: function () { var id = S.s.sheet.id; S.s.sheet = null; S.go('diag', { id: id }); },
+    openDiag: function () { var id = S.s.sheet.id; S.go('diag', { id: id }); },
     removeDevice: function () {
       var d = dev();
       if (!window.confirm(t('set.removeConfirm', { name: d.name }))) return;
@@ -405,7 +447,9 @@
     } else if (kind === 'nlDur') {
       var nl = Object.assign({ on: false, durMin: 30 }, d.config.nightlight); nl.durMin = U.clamp(Math.round(+v) || 1, 1, 255); setConfig({ nightlight: nl });
     } else if (kind === 'apSsid') {
-      var c = wledConn(); if (!v || v === c.apSsid) return; c.apSsid = v; setConfig({ wledConn: c });
+      var c = wledConn(); if (!v || v === c.apSsid) return; c.apSsid = v;
+      if (d.state && d.state.transportMeta) d.state.transportMeta.apSsid = v;
+      setConfig({ wledConn: c });
     } else if (kind === 'lanHost') {
       var c2 = wledConn(); if (!v || v === c2.host) return; c2.host = v; setConfig({ wledConn: c2 });
     }

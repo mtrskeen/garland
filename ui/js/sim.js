@@ -455,7 +455,7 @@
 
   function publicDevice(d) {
     var o = clone(d);
-    delete o.adv; delete o.gatt; delete o.tx; delete o.rx; delete o.wiring; delete o.probeSaved;
+    delete o.adv; delete o.gatt; delete o.tx; delete o.rx; delete o.wiring; delete o.probeSaved; delete o._lanMeta;
     return o;
   }
 
@@ -643,6 +643,20 @@
      glows wiring[k]. The core lights a raw channel by sending the logical colour that the current
      profile maps onto it; demoLit tells the demo what the strip would physically show. */
   var SEEN = { R: [255, 0, 0], G: [0, 255, 0], B: [0, 0, 255], W: [255, 244, 229] };
+  function simChannelCount(d) {
+    var cfg = d.config || {};
+    if (cfg.lightType) return /RGBW/i.test(cfg.lightType) ? 4 : 3;
+    return /W/i.test(cfg.colorOrder || '') ? 4 : 3;
+  }
+  function simNormalizeOrder(order, want4) {
+    var clean = String(order || 'RGB').toUpperCase().replace(/[^RGBW]/g, '');
+    if (want4) {
+      if (clean.indexOf('W') < 0) clean = (clean.length === 3 ? clean : 'RGB') + 'W';
+      return clean.length === 4 ? clean : 'RGBW';
+    }
+    clean = clean.replace(/W/g, '');
+    return clean.length === 3 ? clean : 'RGB';
+  }
   function probeRaw(d, p) {
     needReady(d);
     if (p.restore) {
@@ -654,19 +668,21 @@
       return {};
     }
     if (!d.probeSaved) d.probeSaved = clone(d.state);
-    var order = d.config.colorOrder || 'RGB', raw = [0, 0, 0, 0], note, k;
+    var chCount = simChannelCount(d), want4 = chCount === 4;
+    var order = simNormalizeOrder(d.config.colorOrder || 'RGB', want4), raw = [0, 0, 0, 0], note, k;
     if (p.channel != null) {
-      if (!(p.channel >= 0 && p.channel < order.length)) throw err('INVALID_PARAMS', 'Нет такого канала');
+      if (!(p.channel >= 0 && p.channel < chCount)) throw err('INVALID_PARAMS', 'Нет такого канала');
       raw[p.channel] = 255; note = 'Сырой канал ' + (p.channel + 1);
     } else if (p.colorOrder && p.color) {
+      var cand = simNormalizeOrder(p.colorOrder, want4);
       var c = { R: p.color.r || 0, G: p.color.g || 0, B: p.color.b || 0, W: p.color.w || 0 };
-      for (k = 0; k < p.colorOrder.length; k++) raw[k] = c[p.colorOrder[k]];
-      note = 'Проверка профиля ' + p.colorOrder;
+      for (k = 0; k < cand.length; k++) raw[k] = c[cand[k]];
+      note = 'Проверка профиля ' + cand;
     } else throw err('INVALID_PARAMS', 'Нужен channel, colorOrder + color или restore');
     var L = {};
     for (k = 0; k < order.length; k++) L[order[k]] = raw[k];
-    tx(d, 'raw', { logical: [L.R || 0, L.G || 0, L.B || 0], note: note });
-    var wiring = d.wiring || order, seen = [0, 0, 0];
+    tx(d, 'raw', { logical: want4 ? [L.R || 0, L.G || 0, L.B || 0, L.W || 0] : [L.R || 0, L.G || 0, L.B || 0], note: note });
+    var wiring = simNormalizeOrder(d.wiring || order, want4), seen = [0, 0, 0];
     for (k = 0; k < wiring.length; k++) if (raw[k]) for (var i = 0; i < 3; i++) seen[i] = Math.min(255, seen[i] + Math.round(SEEN[wiring[k]][i] * raw[k] / 255));
     return { demoLit: '#' + U.hexBytes(seen).replace(/ /g, '').toLowerCase() };
   }
@@ -700,14 +716,18 @@
 
   /* Switching a WLED between the home network and its own access point (saved per garland). */
   function applyConn(d, c) {
-    var m = d.state.transportMeta;
+    var m = d.state.transportMeta || {};
     if (c.mode === 'ap') {
+      if (m.wledMode !== 'ap' && (m.ip || m.host)) d._lanMeta = { ip: m.ip || '', host: m.host || c.host || '' };
       d.state.transportMeta = { kind: 'wifi', wledMode: 'ap', apSsid: c.apSsid || 'WLED-AP', apJoined: false, ip: '4.3.2.1', ws: false };
       d.state.connection = 'disconnected';
     } else {
-      var ip = /^[0-9.]+$/.test(c.host || '') ? c.host : (m.wledMode === 'ap' ? '' : m.ip);
-      d.state.transportMeta = { kind: 'wifi', ip: ip, host: c.host, ws: true };
-      d.state.connection = scenario.lan === 'on' && ip ? 'ready' : 'unreachable_lan';
+      var savedLan = d._lanMeta || {};
+      var host = c.host || savedLan.host || '';
+      var ip = /^[0-9.]+$/.test(host) ? host : (m.wledMode === 'ap' ? (savedLan.ip || '') : (m.ip || savedLan.ip || ''));
+      if (host && d.config && d.config.wledConn) d.config.wledConn.host = host;
+      d.state.transportMeta = { kind: 'wifi', ip: ip, host: host, ws: scenario.lan === 'on' && !!(ip || host) };
+      d.state.connection = scenario.lan === 'on' && !!(ip || host) ? 'ready' : 'unreachable_lan';
     }
     stateChanged(d);
   }
@@ -933,6 +953,7 @@
     'device.setConfig': function (p) {
       var d = dev(p);
       ['colorOrder', 'ledCount', 'lightType', 'onPowerState', 'timers', 'nightlight', 'udpSync', 'maxPowerMa', 'bootOn', 'bootBrightness', 'bootPresetId'].forEach(function (k) { if (p[k] !== undefined) d.config[k] = p[k]; });
+      if (p.lightType !== undefined && p.colorOrder === undefined) d.config.colorOrder = simNormalizeOrder(d.config.colorOrder || 'RGB', simChannelCount(d) === 4);
       if (d.family === 'wled' && p.ledCount !== undefined) d.info.leds = p.ledCount;
       if (d.state.connection === 'ready' && Object.keys(p).some(function (k) { return k !== 'deviceId' && k !== 'wledConn'; })) tx(d, 'config', d.config);
       if (p.wledConn) { d.config.wledConn = p.wledConn; applyConn(d, p.wledConn); }

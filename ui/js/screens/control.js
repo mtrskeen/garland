@@ -11,7 +11,7 @@
   }
   var COOL = { r: 214, g: 228, b: 255 }, WARM = { r: 255, g: 172, b: 92 };
 
-  function grad(cols) { return 'linear-gradient(90deg,' + cols.concat([cols[0]]).join(',') + ')'; }
+  function grad(cols) { var sc = U.safeColors(cols); return 'linear-gradient(90deg,' + sc.concat([sc[0]]).join(',') + ')'; }
   function ui() { return S.s.ui; }
   function cur() { return S.current(); }
 
@@ -53,7 +53,8 @@
     var curHex = '#' + [current.r, current.g, current.b].map(function (v) { return (v < 16 ? '0' : '') + v.toString(16); }).join('');
     var list = SWATCHES.slice(0, 5).concat(S.s.customSwatches);
     return '<div class="swatches chips" style="justify-content:space-between">' + list.map(function (h) {
-      return '<button class="swatch' + (h.toLowerCase() === curHex ? ' on' : '') + '" style="background:' + h + '" data-act="swatch" data-arg="' + h + '" aria-label="' + t('common.colorHex', { hex: h }) + '"></button>';
+      var sh = U.safeColor(h);
+      return '<button class="swatch' + (sh.toLowerCase() === curHex ? ' on' : '') + '" style="background:' + sh + '" data-act="swatch" data-arg="' + esc(sh) + '" aria-label="' + t('common.colorHex', { hex: esc(sh) }) + '"></button>';
     }).join('') + '<button class="swatch add" data-act="addSwatch" aria-label="' + t('ctl.saveSwatch') + '">' + icon('plus', 's') + '</button></div>';
   }
 
@@ -66,7 +67,7 @@
   /* ---------- device ---------- */
   function deviceNotice(d) {
     var c = d.state.connection;
-    if (c === 'connecting') return '<div class="notice mt-4">' + icon('refresh') + '<div><b>' + t('ctl.connecting') + '</b><p>' + esc(S.transportText(d)) + '</p></div></div>';
+    if (c === 'connecting' || c === 'ap_connecting') return '<div class="notice mt-4">' + icon('refresh') + '<div><b>' + t('ctl.connecting') + '</b><p>' + esc(S.transportText(d)) + '</p></div></div>';
     if (c === 'busy_other_app') {
       return '<div class="notice warn mt-4">' + icon('alert') + '<div><b>' + t('ctl.busyTitle') + '</b>' +
         '<p>' + t('ctl.busyText') + '</p>' +
@@ -162,7 +163,8 @@
     }
     if (caps.supportsPalettes) {
       out += '<div class="section-h mt-5"><h3>' + t('ctl.palette') + '</h3></div>' + chipRow((d.catalog.palettes || []).map(function (p) {
-        return { id: String(p.id), label: p.name, sw: 'conic-gradient(' + p.colors.concat([p.colors[0]]).join(',') + ')' };
+        var sc = U.safeColors(p.colors);
+        return { id: String(p.id), label: p.name, sw: 'conic-gradient(' + sc.concat([sc[0]]).join(',') + ')' };
       }), String(st.paletteId), 'palette');
     }
     if (caps.supportsSegments && st.segments) {
@@ -201,7 +203,8 @@
     if (caps.supportsMicColor && eff && eff.supportsColor) {
       if (caps.supportsPalettes) {
         out += '<div class="section-h mt-5"><h3>' + t('ctl.palette') + '</h3></div>' + chipRow((d.catalog.palettes || []).map(function (p) {
-          return { id: String(p.id), label: p.name, sw: 'conic-gradient(' + p.colors.concat([p.colors[0]]).join(',') + ')' };
+          var sc = U.safeColors(p.colors);
+          return { id: String(p.id), label: p.name, sw: 'conic-gradient(' + sc.concat([sc[0]]).join(',') + ')' };
         }), String(st.paletteId), 'palette');
       } else {
         var curHex = m.primaryColor;

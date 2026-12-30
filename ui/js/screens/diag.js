@@ -14,7 +14,7 @@
 
   function frameHtml(f, fresh) {
     return '<div class="frame' + (fresh ? ' new' : '') + '"><time>' + time(f.ts) + '</time>' +
-      '<span class="dir ' + (f.dir === 'TX' ? 'tx' : 'rx') + '">' + f.dir + '</span>' +
+      '<span class="dir ' + (f.dir === 'TX' ? 'tx' : 'rx') + '">' + esc(f.dir) + '</span>' +
       '<span class="ch">' + esc(f.char) + '</span>' +
       '<span class="hex">' + esc(f.hex) + '</span>' + (f.note ? '<span class="note">' + esc(f.note) + '</span>' : '') + '</div>';
   }
@@ -98,6 +98,9 @@
   }
 
   function copyText(text) {
+    if (window.GarlandNative && typeof window.GarlandNative.copyText === 'function') {
+      try { window.GarlandNative.copyText(text); return Promise.resolve(); } catch (e) { /* fallback */ }
+    }
     if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).catch(function () { return legacyCopy(text); });
     return legacyCopy(text);
   }
@@ -123,8 +126,19 @@
     while (log.children.length > 50) log.removeChild(log.lastChild);
   }
 
+  function leave() {
+    if (G.sim) G.sim.setDiag(false);
+    S.s.diag.dump = null;
+    S.s.diag.deviceId = null;
+    S.s.diag.busy = false;
+  }
+
+  S.onScreenLeave(function (prev) {
+    if (prev && prev.screen === 'diag') leave();
+  });
+
   var actions = {
-    back: function () { if (G.sim) G.sim.setDiag(false); S.s.diag.dump = null; S.back(); },
+    back: function () { S.back(); },
     capture: function () { capture(true); },
     share: function () {
       /* Native core opens the Android share sheet when share: true is passed. */
@@ -136,5 +150,5 @@
     clearLog: function () { var id = targetId(); S.s.diag.frames = S.s.diag.frames.filter(function (f) { return f.deviceId !== id; }); S.notify(); }
   };
 
-  G.screens.diag = { render: render, actions: actions, appendFrame: appendFrame, capture: capture };
+  G.screens.diag = { render: render, actions: actions, appendFrame: appendFrame, capture: capture, leave: leave };
 })(window.G = window.G || {});

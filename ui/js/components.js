@@ -49,7 +49,8 @@
   function orb(paint, opts) {
     opts = opts || {};
     var inner = opts.mic ? '<span class="eq"><i></i><i></i><i></i><i></i></span>' : opts.icon ? icon(opts.icon) : '';
-    return '<span class="orb' + (opts.large ? ' orb-l' : '') + (paint ? '' : ' off') + '" style="' + (paint ? 'background:' + paint : '') + '">' + inner + '</span>';
+    var safe = paint && /^(?:(?:conic|linear)-gradient\(|rgba?\(|#)[0-9a-zA-Z#,.%\s()-]+$/.test(paint) ? paint : '';
+    return '<span class="orb' + (opts.large ? ' orb-l' : '') + (safe ? '' : ' off') + '" style="' + (safe ? 'background:' + esc(safe) : '') + '">' + inner + '</span>';
   }
 
   function rssiBars(rssi) {

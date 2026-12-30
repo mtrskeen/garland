@@ -19,10 +19,16 @@
   }
 
   function stop() {
+    var wasActive = !!stopTimer || S.s.scan.scanning;
     clearTimeout(stopTimer);
+    stopTimer = 0;
     S.s.scan.scanning = false;
-    B.call('discovery.stopScan', {}).catch(function () {});
+    if (wasActive) B.call('discovery.stopScan', {}).catch(function () {});
   }
+
+  S.onScreenLeave(function (prev) {
+    if (prev && prev.screen === 'scan') stop();
+  });
 
   function foundRow(f) {
     var sc = S.s.scan, adding = sc.adding[f.address];
@@ -133,11 +139,11 @@
   }
 
   var actions = {
-    back: function () { stop(); S.back(); },
+    back: function () { S.back(); },
     retry: function () { start(); },
     add: function (addr) { addOne(addr); },
     fold: function () { S.s.ui.othersOpen = !S.s.ui.othersOpen; S.notify(); },
-    dump: function (addr) { stop(); S.go('diag', { id: addr }); }
+    dump: function (addr) { S.go('diag', { id: addr }); }
   };
 
   function submit(form) {

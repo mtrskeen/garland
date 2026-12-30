@@ -164,12 +164,21 @@
       });
     }
     if (!forceSim && B.attachNative()) { go(); return; }
-    /* Give the host a moment to hand over a WebMessagePort; otherwise run the offline simulator. */
-    var done = false;
-    B.on('bridge.ready', function () { if (!done) { done = true; go(); } });
+    /* Give the host a moment to hand over a WebMessagePort; otherwise run the offline simulator.
+       If the native WebMessagePort arrives later (>120 ms), switch away from simulator and re-bootstrap. */
+    var booted = false;
+    B.on('bridge.ready', function () {
+      if (forceSim) return;
+      booted = true;
+      if (G.sim) G.sim.setDiag(false);
+      S.s.simulator = false;
+      S.s.sheet = null;
+      S.s.stack = [{ screen: 'home' }];
+      go();
+    });
     setTimeout(function () {
-      if (done) return;
-      done = true;
+      if (booted) return;
+      booted = true;
       if (G.sim) B.useSimulator(G.sim);
       go();
     }, forceSim ? 0 : 120);

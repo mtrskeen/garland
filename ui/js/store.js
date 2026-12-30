@@ -135,12 +135,19 @@
 
   /* ---------- navigation ---------- */
   var sheetCloseHooks = [];
+  var screenLeaveHooks = [];
   function onSheetClose(fn) { sheetCloseHooks.push(fn); }
+  function onScreenLeave(fn) { screenLeaveHooks.push(fn); }
+  function fireSheetClose(sh) { if (sh) sheetCloseHooks.forEach(function (fn) { fn(sh); }); }
+  function fireScreenLeave(prev) { if (prev) screenLeaveHooks.forEach(function (fn) { fn(prev); }); }
   function current() { return s.stack[s.stack.length - 1]; }
   function go(screen, params) {
+    var prev = current(), prevSheet = s.sheet;
     var e = { screen: screen };
     for (var k in params) e[k] = params[k];
     s.stack.push(e); s.dir = 'fwd'; s.sheet = null;
+    fireSheetClose(prevSheet);
+    fireScreenLeave(prev);
     window.scrollTo(0, 0);
     notify();
   }
@@ -148,17 +155,25 @@
     if (s.sheet) {
       var sh = s.sheet;
       s.sheet = sh.parent || null;
-      sheetCloseHooks.forEach(function (fn) { fn(sh); });
+      fireSheetClose(sh);
       notify();
       return true;
     }
     if (s.stack.length <= 1) return false;
-    s.stack.pop(); s.dir = 'back';
+    var prev = s.stack.pop(); s.dir = 'back';
+    fireScreenLeave(prev);
     window.scrollTo(0, 0);
     notify();
     return true;
   }
-  function home() { s.stack = [{ screen: 'home' }]; s.dir = 'back'; s.sheet = null; notify(); }
+  function home() {
+    var prev = current(), prevSheet = s.sheet;
+    s.stack = [{ screen: 'home' }]; s.dir = 'back'; s.sheet = null;
+    fireSheetClose(prevSheet);
+    if (prev && prev.screen !== 'home') fireScreenLeave(prev);
+    window.scrollTo(0, 0);
+    notify();
+  }
 
   /* ---------- derived values ---------- */
   function sceneOf(d) {
@@ -209,7 +224,10 @@
     var st = d.state;
     if (!st.power || st.connection !== 'ready') return null;
     var cols = deviceColors(d);
-    if (cols && cols.length > 1) return 'conic-gradient(' + cols.concat([cols[0]]).join(',') + ')';
+    if (cols && cols.length > 1) {
+      var sc = U.safeColors(cols);
+      return 'conic-gradient(' + sc.concat([sc[0]]).join(',') + ')';
+    }
     if (st.activeMode === 'hardware_mic') {
       var a = st.hardwareMic.primaryColor, b = st.hardwareMic.secondaryColor || a;
       return 'linear-gradient(135deg,' + U.rgbCss(a) + ',' + U.rgbCss(b) + ')';
@@ -234,7 +252,10 @@
     if (!c) return null;
     if (gs.mode === 'preset' || gs.mode === 'mic') {
       var p = presetById(gs.mode === 'mic' ? gs.micPresetId : gs.presetId);
-      if (p) return 'conic-gradient(' + p.palette.concat([p.palette[0]]).join(',') + ')';
+      if (p) {
+        var sc = U.safeColors(p.palette);
+        return 'conic-gradient(' + sc.concat([sc[0]]).join(',') + ')';
+      }
     }
     return U.rgbCss(c);
   }
@@ -302,7 +323,7 @@
   G.store = {
     s: s, subscribe: subscribe, notify: notify, hold: hold, release: release,
     bootstrap: bootstrap, load: load, members: members, initGroupState: initGroupState,
-    current: current, go: go, back: back, home: home, onSheetClose: onSheetClose,
+    current: current, go: go, back: back, home: home, onSheetClose: onSheetClose, onScreenLeave: onScreenLeave,
     sceneOf: sceneOf, micEffectOf: micEffectOf, presetById: presetById, hexToRgb: hexToRgb,
     devicePresetOf: devicePresetOf, paletteOf: paletteOf, isWifi: isWifi, isAp: isAp, apNeedsJoin: apNeedsJoin, transportText: transportText,
     deviceLight: deviceLight, devicePaint: devicePaint, groupLight: groupLight, groupPaint: groupPaint,

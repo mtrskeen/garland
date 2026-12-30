@@ -52,6 +52,16 @@
   function rgbStr(c) { return c.r + ', ' + c.g + ', ' + c.b; }
   function rgbCss(c, a) { return a == null ? 'rgb(' + rgbStr(c) + ')' : 'rgba(' + rgbStr(c) + ', ' + a + ')'; }
 
+  var COLOR_RE = /^(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\))$/;
+  function safeColor(v, fallback) {
+    var s = String(v == null ? '' : v).trim();
+    return COLOR_RE.test(s) ? s : (fallback == null ? '#888888' : fallback);
+  }
+  function safeColors(list) {
+    if (!Array.isArray(list) || !list.length) return ['#888888'];
+    return list.map(function (c) { return safeColor(c); });
+  }
+
   function hsv2rgb(h, s, v) {
     h = ((h % 360) + 360) % 360; s = clamp(s, 0, 1); v = clamp(v, 0, 1);
     var c = v * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = v - c, r, g, b;
@@ -91,7 +101,8 @@
 
   G.util = {
     icon: icon, esc: esc, clamp: clamp, hex2: hex2, hexBytes: hexBytes,
-    rgbCss: rgbCss, rgbStr: rgbStr, hsv2rgb: hsv2rgb, rgb2hsv: rgb2hsv,
+    rgbCss: rgbCss, rgbStr: rgbStr, safeColor: safeColor, safeColors: safeColors,
+    hsv2rgb: hsv2rgb, rgb2hsv: rgb2hsv,
     warmthRgb: warmthRgb, kelvin: kelvin, $: $, $$: $$
   };
 })(window.G = window.G || {});

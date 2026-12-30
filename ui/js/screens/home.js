@@ -22,7 +22,8 @@
     if (!s.favorites.length) return '';
     return '<section class="section"><div class="section-h"><h3>' + t('home.favorites') + '</h3></div><div class="chips">' +
       s.favorites.map(function (f) {
-        var bg = f.preview.length > 1 ? 'conic-gradient(' + f.preview.concat([f.preview[0]]).join(',') + ')' : f.preview[0];
+        var pv = U.safeColors(f.preview);
+        var bg = pv.length > 1 ? 'conic-gradient(' + pv.concat([pv[0]]).join(',') + ')' : pv[0];
         return '<button class="chip" data-act="fav" data-arg="' + esc(f.id) + '"><span class="sw" style="background:' + bg + '"></span>' + esc(f.name) + '</button>';
       }).join('') + '</div></section>';
   }
@@ -54,7 +55,9 @@
       '<span class="gcard-text"><span class="drow-name">' + esc(d.name) + '</span><span class="drow-sub">' + sub + '</span></span>' +
       '<span class="muted" title="' + (S.isWifi(d) ? 'Wi-Fi' : 'Bluetooth') + '">' + icon(S.isWifi(d) ? 'wifi' : 'bt', 's') + '</span></button>' + right + '</div>';
     if (join) {
-      html += '<button class="btn primary block sm mt-3" data-act="joinAp" data-arg="' + esc(id) + '">' + icon('wifi', 's') + esc(t('home.apJoinTo', { ssid: st.transportMeta.apSsid })) + '</button>';
+      var joining = st.connection === 'connecting' || st.connection === 'ap_connecting';
+      html += '<button class="btn primary block sm mt-3" data-act="joinAp" data-arg="' + esc(id) + '"' + (joining ? ' disabled' : '') + '>' +
+        icon('wifi', 's') + esc(joining ? t('scan.connecting') : t('home.apJoinTo', { ssid: st.transportMeta.apSsid })) + '</button>';
     } else if (ready) {
       var locked = st.activeMode === 'hardware_mic' && !d.caps.supportsMicBrightness;
       html += UI.slider({ kind: 'dbright', arg: id, value: st.brightness, label: t('common.brightness'), icon: 'sun', fill: S.deviceLight(d), thin: true, disabled: !st.power || locked });
@@ -122,13 +125,17 @@
   }
 
   /* Join the controller's own access point (no internet); the core binds WLED sockets to it. */
-  function joinAp(d) {
-    var m = d.state.transportMeta;
+  function joinAp(d, ssidOverride) {
+    if (!d) return Promise.resolve();
+    if (d.state.connection === 'connecting' || d.state.connection === 'ap_connecting') return Promise.resolve();
+    var m = d.state.transportMeta || (d.state.transportMeta = { kind: 'wifi', wledMode: 'ap' });
+    var ssid = String(ssidOverride || m.apSsid || ((d.config && d.config.wledConn) ? d.config.wledConn.apSsid : '') || 'WLED-AP').trim();
+    m.apSsid = ssid;
     d.state.connection = 'connecting'; S.notify();
-    return B.call('wled.connectAp', { deviceId: d.id, ssid: m.apSsid }).then(function (r) {
+    return B.call('wled.connectAp', { deviceId: d.id, ssid: ssid }).then(function (r) {
       m.apJoined = true; if (r && r.ip) m.ip = r.ip;
       d.state.connection = 'ready'; S.notify();
-      UI.toast(t('home.apJoined', { ssid: m.apSsid }));
+      UI.toast(t('home.apJoined', { ssid: ssid }));
     }).catch(function (e) { d.state.connection = 'disconnected'; S.notify(); UI.toast(S.errText(e)); });
   }
 
@@ -154,12 +161,16 @@
     fav: function (id) {
       var f = S.s.favorites.filter(function (x) { return x.id === id; })[0];
       B.call('favorite.apply', { favoriteId: id }).then(function () {
-        if (f && f.target.kind === 'group') {
-          var gs = S.s.groupState[f.target.id];
+        var gs = f && f.target && f.target.kind === 'group' ? S.s.groupState[f.target.id] : null;
+        if (gs) {
           gs.power = true;
-          var p = S.presetById(f.snapshot.preset);
-          if (p && p.mic) { gs.mode = 'mic'; gs.micOn = true; gs.micPresetId = p.id; } else if (p) { gs.mode = 'preset'; gs.presetId = p.id; }
-          if (f.snapshot.brightness != null) gs.brightness = f.snapshot.brightness;
+          var snap = f.snapshot || null;
+          if (snap) {
+            var p = snap.preset ? S.presetById(snap.preset) : null;
+            if (p && p.mic) { gs.mode = 'mic'; gs.micOn = true; gs.micPresetId = p.id; }
+            else if (p) { gs.mode = 'preset'; gs.presetId = p.id; }
+            if (snap.brightness != null) gs.brightness = snap.brightness;
+          }
         }
         UI.toast(t('home.favApplied', { name: f ? f.name : '' }));
         S.notify();

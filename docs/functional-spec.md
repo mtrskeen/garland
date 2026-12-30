@@ -148,10 +148,10 @@ title: "Функциональный состав и доменная модел
 - `caps` — `DeviceCapabilities`, `state` — `DeviceState`;
 - `catalog` — `{ scenes: [{ id, nativeId, name, category, palette[] }], mic: [{ id, nativeId, name, supportsColor }], palettes?: [{ id, name, colors[] }], presets?: [{ id, name, palette[] }] }` (`palette`/`colors` — HEX-цвета для превью);
 - `config` — сохранённые настройки (раздел 3.3);
-- `configOptions` — допустимые значения у модели: `colorOrders` (3-буквенные профили), `ledRange` (`[min, max]`), `lightTypes`, `onPowerStates`, `timers`; отсутствующее поле — настройки нет;
+- `configOptions` — допустимые значения у модели: `colorOrders` (3-буквенные профили `RGB…BGR`; для 4-канальных `RGBW`-лент, определяемых приоритетно по `lightType` или 4-буквенному `colorOrder`, интерфейс и ядро поддерживают все 24 4-буквенные перестановки с `W`), `ledRange` (`[min, max]`), `lightTypes`, `onPowerStates`, `timers`; отсутствующее поле — настройки нет;
 - `info` — только WLED: `{ ver, arch, leds, fps, wifiSignalPct, rssi, uptimeS, freeHeap, mac, segments }`.
 
-`groups[]`: `{ id, name, members[] }`; `favorites[]`: `{ id, name, target: { kind: "device"|"group", id }, preview[] }`; `presets[]` — кросс-брендовые пресеты `{ id, name, category, palette[], mic? }`.
+`groups[]`: `{ id, name, members[] }`; `favorites[]`: `{ id, name, target: { kind: "device"|"group", id }, preview[], snapshot? }` (опциональный `snapshot` `{ activeMode?, color?, sceneNativeId?, preset?, brightness? }` используется интерфейсом для мгновенного оптимистичного обновления состояния группы/гирлянды и может отсутствовать); `presets[]` — кросс-брендовые пресеты `{ id, name, category, palette[], mic? }`.
 
 ### Базовый перечень методов Bridge API
 
