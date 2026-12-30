@@ -101,15 +101,15 @@ func TestParseAdvAndState81(t *testing.T) {
 	rec = append(rec, byte(len(name)+1), 0x09)
 	rec = append(rec, []byte(name)...)
 	mfr := make([]byte, 29)
-	mfr[0] = 0x01                   // sta
-	mfr[1], mfr[2] = 0x5A, 0x53     // manufacturer 0x5A53 (23123)
-	mfr[3] = 6                      // bleVersion
+	mfr[0] = 0x01               // sta
+	mfr[1], mfr[2] = 0x5A, 0x53 // manufacturer 0x5A53 (23123)
+	mfr[3] = 6                  // bleVersion
 	copy(mfr[4:10], []byte{0xE4, 0x98, 0xBB, 0x31, 0xB5, 0x61})
-	mfr[10], mfr[11] = 0x00, 0xA3   // productId 0x00A3 (Symphony)
-	mfr[12] = 0x05                  // fw low
-	mfr[13] = 0x09                  // ledVersion
-	mfr[14] = (0x01 << 2) | 0x01    // fw high=1, checkKeyFlag=1
-	mfr[15] = 0x03                  // firmwareFlag
+	mfr[10], mfr[11] = 0x00, 0xA3 // productId 0x00A3 (Symphony)
+	mfr[12] = 0x05                // fw low
+	mfr[13] = 0x09                // ledVersion
+	mfr[14] = (0x01 << 2) | 0x01  // fw high=1, checkKeyFlag=1
+	mfr[15] = 0x03                // firmwareFlag
 	copy(mfr[16:27], []byte{0x23, 0x61, 0xF0, 0x00, 0xFF, 0x00, 0x00, 0x00, 0x09, 0x00, 0x00})
 	rec = append(rec, byte(len(mfr)+1), 0xFF)
 	rec = append(rec, mfr...)

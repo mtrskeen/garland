@@ -105,17 +105,17 @@ func Gen2Frame(opcode byte, payload ...byte) []byte {
 	return out
 }
 
-func Gen2QueryState() []byte               { return Gen2Frame(0x70) }
-func Gen2Power(on bool) []byte             { return Gen2Frame(0x62, boolByte(on)) }
-func Gen2Effect(effectID byte) []byte      { return Gen2Frame(0x63, effectID) }
-func Gen2ColorOrder(order byte) []byte     { return Gen2Frame(0x64, order) }
-func Gen2Brightness(level byte) []byte     { return Gen2Frame(0x66, level) }
-func Gen2Speed(speed byte) []byte          { return Gen2Frame(0x67, clamp(speed, 1, 10)) }
-func Gen2Length(length byte) []byte        { return Gen2Frame(0x68, clamp(length, 1, 150)) }
-func Gen2RGB(r, g, b, level byte) []byte   { return Gen2Frame(0x69, r, g, b, level) }
-func Gen2LightMode(mode byte) []byte       { return Gen2Frame(0x6A, mode) }
-func Gen2MicSensitivity(gain byte) []byte  { return Gen2Frame(0x6B, clamp(gain, 1, 16)) }
-func Gen2AudioInput(in AudioInput) []byte  { return Gen2Frame(0x6C, byte(in)) }
+func Gen2QueryState() []byte                { return Gen2Frame(0x70) }
+func Gen2Power(on bool) []byte              { return Gen2Frame(0x62, boolByte(on)) }
+func Gen2Effect(effectID byte) []byte       { return Gen2Frame(0x63, effectID) }
+func Gen2ColorOrder(order byte) []byte      { return Gen2Frame(0x64, order) }
+func Gen2Brightness(level byte) []byte      { return Gen2Frame(0x66, level) }
+func Gen2Speed(speed byte) []byte           { return Gen2Frame(0x67, clamp(speed, 1, 10)) }
+func Gen2Length(length byte) []byte         { return Gen2Frame(0x68, clamp(length, 1, 150)) }
+func Gen2RGB(r, g, b, level byte) []byte    { return Gen2Frame(0x69, r, g, b, level) }
+func Gen2LightMode(mode byte) []byte        { return Gen2Frame(0x6A, mode) }
+func Gen2MicSensitivity(gain byte) []byte   { return Gen2Frame(0x6B, clamp(gain, 1, 16)) }
+func Gen2AudioInput(in AudioInput) []byte   { return Gen2Frame(0x6C, byte(in)) }
 func Gen2WhiteBrightness(white byte) []byte { return Gen2Frame(0x76, white, 0x00) }
 
 // Gen2Status represents a decoded SC... multi-fragment notification from SP611E/SP617E/SP620E/SP621E.
@@ -216,52 +216,52 @@ func Gen4Frame(cmd byte, payload ...byte) []byte {
 	return out
 }
 
-func Gen4QueryState() []byte                   { return Gen4Frame(0x02, 0x01) }
-func Gen4Power(on bool) []byte                 { return Gen4Frame(0x50, boolByte(on)) }
+func Gen4QueryState() []byte                     { return Gen4Frame(0x02, 0x01) }
+func Gen4Power(on bool) []byte                   { return Gen4Frame(0x50, boolByte(on)) }
 func Gen4Brightness(white bool, lvl byte) []byte { return Gen4Frame(0x51, boolByte(white), lvl) }
-func Gen4StaticRGB(r, g, b, lvl byte) []byte   { return Gen4Frame(0x52, r, g, b, lvl) }
-func Gen4ModeEffect(mode, fx byte) []byte      { return Gen4Frame(0x53, mode, fx) }
-func Gen4Speed(speed byte) []byte              { return Gen4Frame(0x54, clamp(speed, 1, 10)) }
-func Gen4Length(length byte) []byte            { return Gen4Frame(0x55, clamp(length, 1, 150)) }
-func Gen4Direction(forward bool) []byte        { return Gen4Frame(0x56, boolByte(forward)) }
-func Gen4EffectRGB(r, g, b byte) []byte        { return Gen4Frame(0x57, r, g, b) }
-func Gen4Loop(enabled bool) []byte             { return Gen4Frame(0x58, boolByte(enabled)) }
-func Gen4AudioInput(in AudioInput) []byte      { return Gen4Frame(0x59, byte(in)) }
-func Gen4MicSensitivity(gain byte) []byte      { return Gen4Frame(0x5A, clamp(gain, 1, 16)) }
-func Gen4Play(playing bool) []byte             { return Gen4Frame(0x5D, boolByte(playing)) }
-func Gen4StaticCCT(cold, warm byte) []byte     { return Gen4Frame(0x61, cold, warm) }
-func Gen4EffectCCT(cold, warm byte) []byte     { return Gen4Frame(0x60, cold, warm) }
-func Gen4Coexistence(enabled bool) []byte      { return Gen4Frame(0x0A, boolByte(enabled)) }
-func Gen4OnPowerState(state byte) []byte       { return Gen4Frame(0x0B, state) }
-func Gen4LightType(lightType byte) []byte      { return Gen4Frame(0x6A, 0x01, lightType&0x7F) }
-func Gen4ColorOrder(order byte) []byte         { return Gen4Frame(0x6B, order) }
+func Gen4StaticRGB(r, g, b, lvl byte) []byte     { return Gen4Frame(0x52, r, g, b, lvl) }
+func Gen4ModeEffect(mode, fx byte) []byte        { return Gen4Frame(0x53, mode, fx) }
+func Gen4Speed(speed byte) []byte                { return Gen4Frame(0x54, clamp(speed, 1, 10)) }
+func Gen4Length(length byte) []byte              { return Gen4Frame(0x55, clamp(length, 1, 150)) }
+func Gen4Direction(forward bool) []byte          { return Gen4Frame(0x56, boolByte(forward)) }
+func Gen4EffectRGB(r, g, b byte) []byte          { return Gen4Frame(0x57, r, g, b) }
+func Gen4Loop(enabled bool) []byte               { return Gen4Frame(0x58, boolByte(enabled)) }
+func Gen4AudioInput(in AudioInput) []byte        { return Gen4Frame(0x59, byte(in)) }
+func Gen4MicSensitivity(gain byte) []byte        { return Gen4Frame(0x5A, clamp(gain, 1, 16)) }
+func Gen4Play(playing bool) []byte               { return Gen4Frame(0x5D, boolByte(playing)) }
+func Gen4StaticCCT(cold, warm byte) []byte       { return Gen4Frame(0x61, cold, warm) }
+func Gen4EffectCCT(cold, warm byte) []byte       { return Gen4Frame(0x60, cold, warm) }
+func Gen4Coexistence(enabled bool) []byte        { return Gen4Frame(0x0A, boolByte(enabled)) }
+func Gen4OnPowerState(state byte) []byte         { return Gen4Frame(0x0B, state) }
+func Gen4LightType(lightType byte) []byte        { return Gen4Frame(0x6A, 0x01, lightType&0x7F) }
+func Gen4ColorOrder(order byte) []byte           { return Gen4Frame(0x6B, order) }
 
 // Gen4Status represents a decoded 0x53 0x02 status frame (unmasked, key == 0x00).
 type Gen4Status struct {
-	Firmware        string
-	LightType       byte
-	OnOffEffect     byte
-	OnOffSpeed      byte
-	OnOffPixels     uint16
-	Coexistence     bool
-	OnPowerState    byte
-	Power           bool
-	Loop            bool
-	ChipOrder       byte
-	Mode            byte
-	Effect          byte
-	Playing         bool
-	ColorBrightness byte
-	WhiteBrightness byte
+	Firmware                  string
+	LightType                 byte
+	OnOffEffect               byte
+	OnOffSpeed                byte
+	OnOffPixels               uint16
+	Coexistence               bool
+	OnPowerState              byte
+	Power                     bool
+	Loop                      bool
+	ChipOrder                 byte
+	Mode                      byte
+	Effect                    byte
+	Playing                   bool
+	ColorBrightness           byte
+	WhiteBrightness           byte
 	StaticR, StaticG, StaticB byte
 	StaticCW, StaticWW        byte
-	Speed           byte
-	Length          byte
-	Direction       bool
-	Sensitivity     byte
-	AudioInput      AudioInput
-	FxR, FxG, FxB   byte
-	FxCW, FxWW      byte
+	Speed                     byte
+	Length                    byte
+	Direction                 bool
+	Sensitivity               byte
+	AudioInput                AudioInput
+	FxR, FxG, FxB             byte
+	FxCW, FxWW                byte
 }
 
 func ParseGen4Status(frame []byte) (*Gen4Status, error) {
@@ -314,14 +314,14 @@ func ParseGen4Status(frame []byte) (*Gen4Status, error) {
 
 // --- Gen 1 (0xAA), Gen 1b (0x88) and Gen 3 (PWM raw) key builders ---
 
-func Gen1Power(channel byte, on bool) []byte     { return []byte{0xAA, 0x22, 0x02, channel, boolByte(on)} }
-func Gen1QueryState() []byte                     { return []byte{0xAA, 0x2F, 0x00} }
-func Gen1bPower(chMask byte, on bool) []byte     { return []byte{0x88, 0x82, 0x02, chMask, boolByte(on)} }
-func Gen1bQueryState() []byte                    { return []byte{0x88, 0x8F, 0x00} }
-func Gen3Power(on bool) []byte                   { return []byte{0x0F, 0x01, boolByte(on)} }
-func Gen3QueryState() []byte                     { return []byte{0x1D, 0x00} }
-func Gen3AudioInput(in AudioInput) []byte        { return []byte{0x19, 0x01, byte(in)} }
-func Gen3MicSensitivity(gain byte) []byte        { return []byte{0x17, 0x01, clamp(gain, 1, 16)} }
+func Gen1Power(channel byte, on bool) []byte { return []byte{0xAA, 0x22, 0x02, channel, boolByte(on)} }
+func Gen1QueryState() []byte                 { return []byte{0xAA, 0x2F, 0x00} }
+func Gen1bPower(chMask byte, on bool) []byte { return []byte{0x88, 0x82, 0x02, chMask, boolByte(on)} }
+func Gen1bQueryState() []byte                { return []byte{0x88, 0x8F, 0x00} }
+func Gen3Power(on bool) []byte               { return []byte{0x0F, 0x01, boolByte(on)} }
+func Gen3QueryState() []byte                 { return []byte{0x1D, 0x00} }
+func Gen3AudioInput(in AudioInput) []byte    { return []byte{0x19, 0x01, byte(in)} }
+func Gen3MicSensitivity(gain byte) []byte    { return []byte{0x17, 0x01, clamp(gain, 1, 16)} }
 
 func boolByte(v bool) byte {
 	if v {
