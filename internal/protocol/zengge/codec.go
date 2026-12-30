@@ -460,6 +460,121 @@ func IOTBTMicE010(enable bool, mode, sensitivity byte) []byte {
 	return []byte{0xE0, 0x10, en, mode, sensitivity, 0, 0, 0, 0, 0, 0, 0}
 }
 
+// ReassembleV1 decodes a sequence of v1 transport packets (bleVersion >= 8).
+func ReassembleV1(packets [][]byte) (byte, byte, []byte, error) {
+	if len(packets) == 0 {
+		return 0, 0, nil, errors.New("zengge: no v1 packets")
+	}
+	p0 := packets[0]
+	if len(p0) < 9 {
+		return 0, 0, nil, errors.New("zengge: short initial v1 packet")
+	}
+	seq := p0[1]
+	cmdID := p0[8]
+	totalLen := int(binary.BigEndian.Uint16(p0[4:6]))
+	if (p0[0] & 0x40) == 0 {
+		if binary.BigEndian.Uint16(p0[2:4]) != 0x8000 {
+			return 0, 0, nil, errors.New("zengge: invalid unsegmented v1 frag ctrl")
+		}
+		if len(p0) < 9+totalLen {
+			return 0, 0, nil, errors.New("zengge: truncated unsegmented v1 payload")
+		}
+		return seq, cmdID, append([]byte(nil), p0[9:9+totalLen]...), nil
+	}
+	firstLen := int(binary.BigEndian.Uint16(p0[6:8])) - 1
+	if firstLen < 0 || len(p0) < 9+firstLen {
+		return 0, 0, nil, errors.New("zengge: invalid first v1 segment length")
+	}
+	buf := make([]byte, 0, totalLen)
+	buf = append(buf, p0[9:9+firstLen]...)
+	finished := false
+	for i := 1; i < len(packets); i++ {
+		p := packets[i]
+		if len(p) < 6 || p[1] != seq {
+			return 0, 0, nil, fmt.Errorf("zengge: invalid v1 continuation packet %d", i)
+		}
+		frag := binary.BigEndian.Uint16(p[2:4])
+		if int(frag&0x7FFF) != i {
+			return 0, 0, nil, fmt.Errorf("zengge: out-of-order v1 segment %d", frag&0x7FFF)
+		}
+		clen := int(binary.BigEndian.Uint16(p[4:6]))
+		if len(p) < 6+clen {
+			return 0, 0, nil, fmt.Errorf("zengge: truncated v1 continuation packet %d", i)
+		}
+		buf = append(buf, p[6:6+clen]...)
+		if (frag & 0x8000) != 0 {
+			finished = true
+			break
+		}
+	}
+	if !finished || len(buf) != totalLen {
+		return 0, 0, nil, fmt.Errorf("zengge: incomplete v1 assembly (%d/%d, finished=%v)", len(buf), totalLen, finished)
+	}
+	return seq, cmdID, buf, nil
+}
+
+// SymphonyDirection builds the 13-byte 0x41 Symphony effect/direction command.
+func SymphonyDirection(mode, fgR, fgG, fgB, bgR, bgG, bgB, speedPct byte, forward bool) []byte {
+	var dir byte = 0x01
+	if forward {
+		dir = 0x00
+	}
+	return appendChecksum([]byte{0x41, mode, fgR, fgG, fgB, bgR, bgG, bgB, speedPct, dir, 0x00, 0xF0})
+}
+
+// SymphonyPixelCount builds the 0x62 strip length/configuration command.
+func SymphonyPixelCount(count uint16, icType, colorOrderCode byte) []byte {
+	if count < 1 {
+		count = 1
+	}
+	if count > 2048 {
+		count = 2048
+	}
+	return appendChecksum([]byte{0x62, byte(count >> 8), byte(count & 0xFF), icType, colorOrderCode, 0xF0})
+}
+
+// IOTBTMicE105 builds the 54-byte 0xE1 0x05 IOTBT/BLEv2 hardware microphone command.
+func IOTBTMicE105(brightness, modeID, dir, sensitivity byte, h, s, v byte) []byte {
+	buf := make([]byte, 54)
+	buf[0] = 0xE1
+	buf[1] = 0x05
+	buf[2] = 0x01
+	buf[3] = brightness
+	buf[4] = modeID
+	buf[6] = dir
+	buf[7] = sensitivity
+	buf[25] = 0xA1
+	buf[29] = 0x06
+	for i := 0; i < 6; i++ {
+		off := 30 + i*4
+		buf[off] = 0xA1
+		buf[off+1] = h
+		buf[off+2] = s
+		buf[off+3] = v
+	}
+	return buf
+}
+
+// IOTBTMicEC04 returns the 2-byte activation command for EC-series hardware mic.
+func IOTBTMicEC04() []byte { return []byte{0xEC, 0x04} }
+
+// IOTBTMicEC03 builds the 0xEC 0x03 hardware mic mode command.
+func IOTBTMicEC03(brightness, mode, sensitivity byte, h, s, v byte) []byte {
+	return []byte{0xEC, 0x03, 0x00, brightness, mode, 0x00, sensitivity, 0x01, h, s, v, 0x00, 0x00}
+}
+
+// Legacy BLE (0xFFE5/0xFFE9) raw commands (no 0xFFFF transport wrapper).
+func LegacyPower(on bool) []byte {
+	if on {
+		return []byte{0xCC, 0x23, 0x33}
+	}
+	return []byte{0xCC, 0x24, 0x33}
+}
+func LegacyRGB(r, g, b byte) []byte        { return []byte{0x56, r, g, b, 0x00, 0xF0, 0xAA} }
+func LegacyWhite(w byte) []byte            { return []byte{0x56, 0x00, 0x00, 0x00, w, 0x0F, 0xAA} }
+func LegacyEffect(mode, speed byte) []byte { return []byte{0xBB, mode, speed, 0x44} }
+func LegacyQueryState() []byte             { return []byte{0xEF, 0x01, 0x77} }
+
 // State81 represents a parsed 14-byte 0x81 Notify state response.
 type State81 struct {
 	ProductIDLo byte

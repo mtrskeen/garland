@@ -264,6 +264,43 @@ type Gen4Status struct {
 	FxCW, FxWW                byte
 }
 
+// UnmaskGen4Frame returns an unmasked copy of a 0x53 frame when key (byte[2]) != 0x00.
+// Each byte in the payload (from offset 6 onward) is XORed with key.
+func UnmaskGen4Frame(frame []byte) ([]byte, error) {
+	if len(frame) < 6 || frame[0] != 0x53 {
+		return nil, errors.New("banlanx: invalid gen4 frame header")
+	}
+	expected := 6 + int(frame[5])
+	if len(frame) < expected {
+		return nil, fmt.Errorf("banlanx: truncated gen4 frame %d < %d", len(frame), expected)
+	}
+	out := make([]byte, expected)
+	copy(out, frame[:expected])
+	key := out[2]
+	if key != 0x00 {
+		for i := 6; i < expected; i++ {
+			out[i] ^= key
+		}
+		out[2] = 0x00
+	}
+	return out, nil
+}
+
+// MaskGen4Frame applies XOR masking with key to a Gen4 frame payload (for tests/protocol roundtrips).
+func MaskGen4Frame(frame []byte, key byte) ([]byte, error) {
+	if len(frame) < 6 || frame[0] != 0x53 {
+		return nil, errors.New("banlanx: invalid gen4 frame header")
+	}
+	out := append([]byte(nil), frame...)
+	out[2] = key
+	if key != 0x00 {
+		for i := 6; i < len(out); i++ {
+			out[i] ^= key
+		}
+	}
+	return out, nil
+}
+
 func ParseGen4Status(frame []byte) (*Gen4Status, error) {
 	if len(frame) < 53 {
 		return nil, fmt.Errorf("banlanx: short gen4 status frame (%d bytes)", len(frame))
@@ -271,13 +308,15 @@ func ParseGen4Status(frame []byte) (*Gen4Status, error) {
 	if frame[0] != 0x53 || frame[1] != 0x02 {
 		return nil, errors.New("banlanx: invalid gen4 status header")
 	}
-	if frame[2] != 0x00 {
-		return nil, fmt.Errorf("banlanx: masked gen4 frame (key=0x%02X) unsupported in raw parser", frame[2])
-	}
 	expected := 6 + int(frame[5])
 	if len(frame) != expected {
 		return nil, fmt.Errorf("banlanx: gen4 frame size mismatch %d != %d", len(frame), expected)
 	}
+	unmasked, err := UnmaskGen4Frame(frame)
+	if err != nil {
+		return nil, err
+	}
+	frame = unmasked
 	return &Gen4Status{
 		Firmware:        string(frame[11:18]),
 		LightType:       frame[19],
@@ -312,16 +351,68 @@ func ParseGen4Status(frame []byte) (*Gen4Status, error) {
 	}, nil
 }
 
-// --- Gen 1 (0xAA), Gen 1b (0x88) and Gen 3 (PWM raw) key builders ---
+// --- Gen 1 (0xAA), Gen 1b (0x88) and Gen 3 (PWM raw) builders ---
 
-func Gen1Power(channel byte, on bool) []byte { return []byte{0xAA, 0x22, 0x02, channel, boolByte(on)} }
-func Gen1QueryState() []byte                 { return []byte{0xAA, 0x2F, 0x00} }
-func Gen1bPower(chMask byte, on bool) []byte { return []byte{0x88, 0x82, 0x02, chMask, boolByte(on)} }
-func Gen1bQueryState() []byte                { return []byte{0x88, 0x8F, 0x00} }
-func Gen3Power(on bool) []byte               { return []byte{0x0F, 0x01, boolByte(on)} }
-func Gen3QueryState() []byte                 { return []byte{0x1D, 0x00} }
-func Gen3AudioInput(in AudioInput) []byte    { return []byte{0x19, 0x01, byte(in)} }
-func Gen3MicSensitivity(gain byte) []byte    { return []byte{0x17, 0x01, clamp(gain, 1, 16)} }
+func Gen1Power(channel byte, on bool) []byte    { return []byte{0xAA, 0x22, 0x02, channel, boolByte(on)} }
+func Gen1QueryState() []byte                    { return []byte{0xAA, 0x2F, 0x00} }
+func Gen1Effect(channel, fx byte) []byte        { return []byte{0xAA, 0x23, 0x02, channel, fx} }
+func Gen1Brightness(channel, level byte) []byte { return []byte{0xAA, 0x25, 0x02, channel, level} }
+func Gen1Speed(channel, speed byte) []byte {
+	return []byte{0xAA, 0x26, 0x02, channel, clamp(speed, 1, 10)}
+}
+func Gen1Length(channel, length byte) []byte {
+	return []byte{0xAA, 0x27, 0x02, channel, clamp(length, 1, 150)}
+}
+func Gen1AudioInput(channel byte, in AudioInput) []byte {
+	return []byte{0xAA, 0x28, 0x02, channel, byte(in)}
+}
+func Gen1RGB(channel, r, g, b byte) []byte { return []byte{0xAA, 0x29, 0x05, channel, r, g, b, 0xFF} }
+func Gen1Direction(channel byte, fwd bool) []byte {
+	return []byte{0xAA, 0x2A, 0x02, channel, boolByte(fwd)}
+}
+func Gen1MicSensitivity(channel, gain byte) []byte {
+	return []byte{0xAA, 0x2B, 0x02, channel, clamp(gain, 1, 16)}
+}
+func Gen1Loop(enabled bool) []byte { return []byte{0xAA, 0x30, 0x01, boolByte(enabled)} }
+
+func Gen1bPower(chMask byte, on bool) []byte    { return []byte{0x88, 0x82, 0x02, chMask, boolByte(on)} }
+func Gen1bQueryState() []byte                   { return []byte{0x88, 0x8F, 0x00} }
+func Gen1bEffect(chMask, fx byte) []byte        { return []byte{0x88, 0x83, 0x02, chMask, fx} }
+func Gen1bBrightness(chMask, level byte) []byte { return []byte{0x88, 0x85, 0x02, chMask, level} }
+func Gen1bSpeed(chMask, speed byte) []byte {
+	return []byte{0x88, 0x86, 0x02, chMask, clamp(speed, 1, 10)}
+}
+func Gen1bLength(chMask byte, length uint16) []byte {
+	if length < 1 {
+		length = 1
+	}
+	if length > 240 {
+		length = 240
+	}
+	return []byte{0x88, 0x87, 0x03, chMask, byte(length >> 8), byte(length & 0xFF)}
+}
+func Gen1bAudioInput(chMask byte, in AudioInput) []byte {
+	return []byte{0x88, 0x88, 0x02, chMask, byte(in)}
+}
+func Gen1bRGB(chMask, r, g, b byte) []byte { return []byte{0x88, 0x89, 0x05, chMask, r, g, b, 0xFF} }
+func Gen1bDirection(chMask byte, fwd bool) []byte {
+	return []byte{0x88, 0x8A, 0x02, chMask, boolByte(fwd)}
+}
+func Gen1bMicSensitivity(chMask, gain byte) []byte {
+	return []byte{0x88, 0x8B, 0x02, chMask, clamp(gain, 1, 16)}
+}
+func Gen1bLoop(enabled bool) []byte { return []byte{0x88, 0x90, 0x01, boolByte(enabled)} }
+
+func Gen3Power(on bool) []byte              { return []byte{0x0F, 0x01, boolByte(on)} }
+func Gen3QueryState() []byte                { return []byte{0x1D, 0x00} }
+func Gen3Brightness(level byte) []byte      { return []byte{0x12, 0x01, level} }
+func Gen3RGB(r, g, b, level byte) []byte    { return []byte{0x13, 0x04, r, g, b, level} }
+func Gen3Speed(speed byte) []byte           { return []byte{0x14, 0x01, clamp(speed, 1, 10)} }
+func Gen3Effect(fx byte) []byte             { return []byte{0x15, 0x01, fx} }
+func Gen3LightMode(mode byte) []byte        { return []byte{0x16, 0x01, mode} }
+func Gen3MicSensitivity(gain byte) []byte   { return []byte{0x17, 0x01, clamp(gain, 1, 16)} }
+func Gen3AudioInput(in AudioInput) []byte   { return []byte{0x19, 0x01, byte(in)} }
+func Gen3WhiteBrightness(white byte) []byte { return []byte{0x21, 0x02, white, 0xFF} }
 
 func boolByte(v bool) byte {
 	if v {

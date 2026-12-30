@@ -170,4 +170,20 @@ func TestParseGen4Status(t *testing.T) {
 	if st.Firmware != "V2.1.05" || !st.Power || st.Mode != Gen4ModeSoundColor || st.Effect != 0x02 || st.AudioInput != AudioInputInternalMic || st.Sensitivity != 12 || st.OnOffPixels != 150 || st.FxG != 0xFF {
 		t.Fatalf("unexpected gen4 status: %+v", st)
 	}
+
+	// XOR-masked Gen 4 frame (key != 0x00) must unmask transparently.
+	masked, err := MaskGen4Frame(frame, 0x5A)
+	if err != nil {
+		t.Fatalf("MaskGen4Frame failed: %v", err)
+	}
+	if masked[2] != 0x5A || bytes.Equal(masked[6:], frame[6:]) {
+		t.Fatalf("expected masked payload with key 0x5A")
+	}
+	stMasked, err := ParseGen4Status(masked)
+	if err != nil {
+		t.Fatalf("ParseGen4Status(masked) failed: %v", err)
+	}
+	if stMasked.Firmware != st.Firmware || stMasked.Power != st.Power || stMasked.ChipOrder != st.ChipOrder || stMasked.FxG != st.FxG {
+		t.Fatalf("masked parse mismatch: got %+v want %+v", stMasked, st)
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -82,6 +83,32 @@ func SetPixelCount(count uint16) ([]byte, error) {
 		return nil, fmt.Errorf("starlight: pixel count %d out of [%d..%d]", count, MinPixelCount, MaxPixelCount)
 	}
 	return []byte{FrameHeader, 0x03, 0x02, byte(count >> 8), byte(count & 0xFF), FrameTail}, nil
+}
+
+// RGBToHSV converts 8-bit RGB to Star Lighting hue (0..360) and saturation
+// permille (0..1000). Pure white (r==g==b) produces saturation 0.
+func RGBToHSV(r, g, b byte) (hueDeg uint16, satPermille uint16) {
+	rf, gf, bf := float64(r)/255.0, float64(g)/255.0, float64(b)/255.0
+	maxC := math.Max(rf, math.Max(gf, bf))
+	minC := math.Min(rf, math.Min(gf, bf))
+	d := maxC - minC
+	if maxC == 0 || d == 0 {
+		return 0, 0
+	}
+	var h float64
+	switch maxC {
+	case rf:
+		h = 60 * math.Mod((gf-bf)/d, 6)
+	case gf:
+		h = 60 * ((bf-rf)/d + 2)
+	default:
+		h = 60 * ((rf-gf)/d + 4)
+	}
+	if h < 0 {
+		h += 360
+	}
+	s := (d / maxC) * 1000.0
+	return uint16(math.Round(h)), uint16(math.Round(s))
 }
 
 // ColorHSVRGB builds the 13-byte static color frame (cmd 0x04).

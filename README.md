@@ -19,12 +19,17 @@
 ## Устройство
 
 - `internal/protocol/*` — эталонные кодеки протоколов на Go с контрактными тестами;
+- `internal/driver/*` — драйверы всех четырёх семейств (`zengge`, `banlanx`, `starlight`, `wled` HTTP JSON + WebSocket `/ws`);
+- `internal/core`, `internal/bridge`, `internal/store`, `internal/transport`, `internal/colororder` — движок, атомарное хранилище, коалесцирующая очередь (≥ 50 мс), мастер цветового профиля, группы и диспетчер Bridge API;
+- `cmd/garlandjni` — CGO/JNI-библиотека `libgarland.so` для Android;
+- `android/` и `scripts/build-apk.sh` — компактная Android-оболочка (`MainActivity`, `BleBridge`, `WledNetBridge`) и воспроизводимая сборка подписанного APK (`io.github.mtrskeen.garland`);
 - `ui/` — локальный интерфейс для системного Android `WebView` (без фреймворков и сети, со встроенным демо-симулятором); открыть `ui/index.html` через любой локальный веб-сервер;
 - `docs/functional-spec.md` — функциональный состав, доменная модель и контракт Bridge API между интерфейсом и ядром;
 - `docs/design-system.md` — дизайн-система и UX экранов;
 - `docs/protocols/*` — описания протоколов семейств.
 
-Проверка: `go test ./...` (при наличии Node.js дополнительно проверяется синтаксис скриптов интерфейса).
+Проверка ядра и интерфейса: `CGO_ENABLED=0 go test -count=1 ./...` и `go test -count=1 -race ./...` (при наличии Node.js дополнительно проверяется синтаксис скриптов интерфейса).
+Сборка APK: `ANDROID_SDK_ROOT=/tmp/android-sdk ./scripts/build-apk.sh`.
 
 ## Совместимость и товарные знаки
 

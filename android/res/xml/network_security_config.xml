@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- WLED controllers on user-selected LAN subnets and standalone APs (4.3.2.1 / 192.168.4.1)
+         speak local HTTP JSON and WebSocket ws:// only. The app makes no external cloud calls,
+         and the UI WebView enforces CSP connect-src 'none'. -->
+    <base-config cleartextTrafficPermitted="true" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">4.3.2.1</domain>
+        <domain includeSubdomains="false">192.168.4.1</domain>
+        <domain includeSubdomains="true">local</domain>
+    </domain-config>
+</network-security-config>

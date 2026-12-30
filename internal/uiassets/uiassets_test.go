@@ -320,7 +320,7 @@ func TestPublicClean(t *testing.T) {
 			return nil
 		}
 		switch filepath.Ext(p) {
-		case ".go", ".md", ".js", ".css", ".html", ".json", ".mod":
+		case ".go", ".md", ".js", ".css", ".html", ".json", ".mod", ".java", ".xml", ".sh", ".c", ".h":
 		default:
 			return nil
 		}
