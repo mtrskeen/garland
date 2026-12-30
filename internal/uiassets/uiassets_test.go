@@ -337,3 +337,54 @@ func TestPublicClean(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// build-apk.sh must fail closed when no signing key is supplied, never silently
+// generating a throwaway random keystore unless ALLOW_EPHEMERAL_DEBUG_KEY=1 is set.
+func TestBuildApkScriptRefusesSilentEphemeralKey(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not installed")
+	}
+	script := "../../scripts/build-apk.sh"
+
+	if out, err := exec.Command(bash, "-n", script).CombinedOutput(); err != nil {
+		t.Fatalf("bash -n %s failed: %v\n%s", script, err, out)
+	}
+
+	runWithEnv := func(extra []string) (string, error) {
+		cmd := exec.Command(bash, script)
+		cmd.Env = append([]string{
+			"PATH=" + os.Getenv("PATH"),
+			"ANDROID_SDK_ROOT=" + filepath.Join(t.TempDir(), "missing-sdk"),
+		}, extra...)
+		b, err := cmd.CombinedOutput()
+		return string(b), err
+	}
+
+	// 1. No signing credentials at all -> must fail with signing error (not SDK error).
+	out, err := runWithEnv(nil)
+	if err == nil {
+		t.Fatalf("expected build-apk.sh without signing credentials to fail, output:\n%s", out)
+	}
+	if !strings.Contains(out, "SIGNING_KEY_PK8") || !strings.Contains(out, "ALLOW_EPHEMERAL_DEBUG_KEY=1") {
+		t.Fatalf("expected clear signing credentials error, got:\n%s", out)
+	}
+
+	// 2. Partial PK8 config (missing cert) -> must fail.
+	out, err = runWithEnv([]string{"SIGNING_KEY_PK8=/nonexistent/key.pk8"})
+	if err == nil || !strings.Contains(out, "SIGNING_CERT_PEM") {
+		t.Fatalf("expected partial PK8 config error, err=%v out:\n%s", err, out)
+	}
+
+	// 3. Non-existent KEYSTORE_PATH -> must fail.
+	out, err = runWithEnv([]string{"KEYSTORE_PATH=/nonexistent/release.keystore", "KEY_PASS=test"})
+	if err == nil || !strings.Contains(out, "KEYSTORE_PATH") {
+		t.Fatalf("expected missing KEYSTORE_PATH error, err=%v out:\n%s", err, out)
+	}
+
+	// 4. Explicit ALLOW_EPHEMERAL_DEBUG_KEY=1 -> passes signing check and fails on missing SDK.
+	out, err = runWithEnv([]string{"ALLOW_EPHEMERAL_DEBUG_KEY=1"})
+	if err == nil || !strings.Contains(out, "Android toolchain path missing") {
+		t.Fatalf("expected ALLOW_EPHEMERAL_DEBUG_KEY=1 to pass signing check and hit SDK check, err=%v out:\n%s", err, out)
+	}
+}
