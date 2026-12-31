@@ -1,0 +1,591 @@
+{
+  "schema": "garland.scenePack/1",
+  "version": 1,
+  "name": "Garland Built-in Catalog",
+  "updatedAt": "2026-12-30T00:00:00Z",
+  "sceneDefaults": {
+    "speedPct": 50,
+    "intensityPct": 50,
+    "directionForward": true,
+    "lengthPct": 40,
+    "loop": true
+  },
+  "palettes": [
+    {"id": "rainbow", "name": "Радуга", "nameEn": "Rainbow", "colors": ["#ff5f57", "#ffb347", "#ffe066", "#7ee081", "#5ec8f2", "#8f7cf6", "#e57cd8"]},
+    {"id": "warm", "name": "Тёплый", "nameEn": "Warm", "colors": ["#ffb56b", "#ff9a4d", "#ffcf8f"]},
+    {"id": "fire", "name": "Огонь", "nameEn": "Fire", "colors": ["#ff4b2b", "#ff8c2b", "#ffd36b"]},
+    {"id": "ocean", "name": "Океан", "nameEn": "Ocean", "colors": ["#2d7ff9", "#3fd0d4", "#7be0c3"]},
+    {"id": "stars", "name": "Звёзды", "nameEn": "Stars", "colors": ["#1a1f3a", "#ffffff", "#9fb4ff"]},
+    {"id": "xmas", "name": "Праздник", "nameEn": "Holiday", "colors": ["#e2453c", "#ffffff", "#3dbb6b"]},
+    {"id": "candy", "name": "Акварель", "nameEn": "Candy", "colors": ["#ff6fae", "#8f7cf6", "#5ec8f2"]},
+    {"id": "breath", "name": "Дыхание", "nameEn": "Breath", "colors": ["#3b2a63", "#8f7cf6", "#3b2a63"]},
+    {"id": "rgb", "name": "Триколор RGB", "nameEn": "RGB", "colors": ["#ff4d4d", "#4dff88", "#4d8bff"]},
+    {"id": "gold", "name": "Золото", "nameEn": "Gold", "colors": ["#ffcf6b", "#fff2cf", "#ffb347"]},
+    {"id": "ycp", "name": "Золото · Бирюза · Пурпур", "nameEn": "Gold Cyan Purple", "colors": ["#ffcf6b", "#3fd0d4", "#b88cff"]},
+    {"id": "sunset", "name": "Пастельный закат", "nameEn": "Pastel Sunset", "colors": ["#ffb899", "#ff9ebb", "#d4a5ff"]},
+    {"id": "lav", "name": "Лавандовый туман", "nameEn": "Lavender Mist", "colors": ["#b8a9ff", "#d9c2ff", "#9cd3ff"]},
+    {"id": "aurora", "name": "Северное сияние", "nameEn": "Aurora", "colors": ["#8ef2d1", "#8cc9ff", "#c7a8ff"]},
+    {"id": "sakura", "name": "Цветущая сакура", "nameEn": "Sakura", "colors": ["#ffc4d6", "#ffe3ec", "#ffb5a7"]},
+    {"id": "candle", "name": "Тёплая свеча", "nameEn": "Warm Candle", "colors": ["#ffcf87", "#ffa85c", "#ffdcb0"]},
+    {"id": "sym_sunset", "name": "Закат (мягкая)", "nameEn": "Soft Sunset", "colors": ["#ff6b4a", "#ff8fb1", "#9b6bff", "#ffb86c"]},
+    {"id": "sym_neon", "name": "Неон (мягкая)", "nameEn": "Soft Neon", "colors": ["#ff4fd8", "#3fd0ff", "#6e5bff", "#4dffb8"]},
+    {"id": "sym_nordic", "name": "Север (мягкая)", "nameEn": "Soft Nordic", "colors": ["#6be6c1", "#52b6ff", "#8f7cf6", "#9ef0e1"]},
+    {"id": "sym_amber", "name": "Янтарь (мягкая)", "nameEn": "Soft Amber", "colors": ["#ff9b3d", "#ffd27a", "#ff6f42", "#ffe5b4"]},
+    {"id": "red", "name": "Красный", "nameEn": "Red", "colors": ["#ff4d4d", "#ff8070"]},
+    {"id": "green", "name": "Зелёный", "nameEn": "Green", "colors": ["#3dbb6b", "#7ee081"]},
+    {"id": "blue", "name": "Синий", "nameEn": "Blue", "colors": ["#2d7ff9", "#6ea8ff"]},
+    {"id": "cyan", "name": "Бирюза", "nameEn": "Cyan", "colors": ["#3fd0d4", "#8ef2ee"]},
+    {"id": "purple", "name": "Пурпур", "nameEn": "Purple", "colors": ["#9b7cf6", "#e57cd8"]},
+    {"id": "white", "name": "Белый", "nameEn": "White", "colors": ["#ffffff", "#e2e6ef"]},
+    {"id": "red_white", "name": "Красно-белый", "nameEn": "Red White", "colors": ["#ff4d4d", "#ffffff"]},
+    {"id": "grn_white", "name": "Зелёно-белый", "nameEn": "Green White", "colors": ["#3dbb6b", "#ffffff"]},
+    {"id": "blu_white", "name": "Сине-белый", "nameEn": "Blue White", "colors": ["#2d7ff9", "#ffffff"]},
+    {"id": "gld_white", "name": "Золото-белый", "nameEn": "Gold White", "colors": ["#ffcf6b", "#ffffff"]},
+    {"id": "cyn_white", "name": "Бирюза-белый", "nameEn": "Cyan White", "colors": ["#3fd0d4", "#ffffff"]},
+    {"id": "lav_white", "name": "Лаванда-белый", "nameEn": "Lavender White", "colors": ["#b8a9ff", "#ffffff"]},
+    {"id": "warm_cyan", "name": "Тёпло-бирюзовый", "nameEn": "Warm Cyan", "colors": ["#ffb36b", "#3fd0d4"]},
+    {"id": "gold_ind", "name": "Золото-индиго", "nameEn": "Gold Indigo", "colors": ["#ffcf6b", "#5b6cf6"]},
+    {"id": "em_ruby", "name": "Изумруд-рубин", "nameEn": "Emerald Ruby", "colors": ["#3dbb6b", "#e2453c"]},
+    {"id": "red_blue", "name": "Красно-синий", "nameEn": "Red Blue", "colors": ["#ff4d4d", "#4d8bff"]},
+    {"id": "grn_blue", "name": "Зелёно-синий", "nameEn": "Green Blue", "colors": ["#3dbb6b", "#4d8bff"]}
+  ],
+  "softScenes": [
+    {"nativeId": 901, "name": "Пастельный закат", "nameEn": "Pastel Sunset", "stops": ["#ffaf78", "#ff8aaa", "#c498ff", "#ffc494"]},
+    {"nativeId": 902, "name": "Лавандовый туман", "nameEn": "Lavender Mist", "stops": ["#b09cff", "#d6b8ff", "#94cdff", "#bea8ff"]},
+    {"nativeId": 903, "name": "Северное сияние", "nameEn": "Aurora", "stops": ["#82f2ce", "#86caff", "#c4a4ff", "#90e8da"]},
+    {"nativeId": 904, "name": "Цветущая сакура", "nameEn": "Sakura", "stops": ["#ffb8ce", "#ffe0d8", "#ffa496", "#ffcada"]},
+    {"nativeId": 910, "name": "Закат (мягкая)", "nameEn": "Soft Sunset", "stops": ["#ff6b4a", "#ff8fb1", "#9b6bff", "#ffb86c"]},
+    {"nativeId": 911, "name": "Неон (мягкая)", "nameEn": "Soft Neon", "stops": ["#ff4fd8", "#3fd0ff", "#6e5bff", "#4dffb8"]},
+    {"nativeId": 912, "name": "Север (мягкая)", "nameEn": "Soft Nordic", "stops": ["#6be6c1", "#52b6ff", "#8f7cf6", "#9ef0e1"]},
+    {"nativeId": 913, "name": "Янтарь (мягкая)", "nameEn": "Soft Amber", "stops": ["#ff9b3d", "#ffd27a", "#ff6f42", "#ffe5b4"]}
+  ],
+  "phoneMicPastelStops": ["#ffb084", "#ff8eba", "#b49eff", "#84eece", "#8accff", "#ffd288"],
+  "crossPresets": [
+    {"id": "p_warm", "name": "Тёплый уют", "category": "calm", "paletteId": "warm", "map": {"zengge": 43, "banlanx": 146, "starlight": 57, "wled": 2}},
+    {"id": "p_breath", "name": "Плавное дыхание", "category": "calm", "paletteId": "breath", "map": {"zengge": 2, "banlanx": 98, "starlight": 47, "wled": 2}},
+    {"id": "p_stars", "name": "Мерцание звёзд", "category": "calm", "paletteId": "stars", "map": {"zengge": 19, "banlanx": 78, "starlight": 26, "wled": 74}},
+    {"id": "p_rainbow", "name": "Радуга", "category": "rainbow", "paletteId": "rainbow", "map": {"zengge": 37, "banlanx": 1, "starlight": 55, "wled": 9}},
+    {"id": "p_wave", "name": "Бегущая волна", "category": "dynamic", "paletteId": "ocean", "map": {"zengge": 5, "banlanx": 50, "starlight": 59, "wled": 101}},
+    {"id": "p_fire", "name": "Огонь", "category": "dynamic", "paletteId": "fire", "map": {"zengge": 3, "banlanx": 9, "starlight": 76, "wled": 66}},
+    {"id": "p_party", "name": "Праздничная", "category": "holiday", "paletteId": "xmas", "map": {"zengge": 21, "banlanx": 119, "starlight": 70, "wled": 44}},
+    {"id": "p_rhythm", "name": "Ритм под музыку", "category": "mic", "paletteId": "candy", "mic": true, "map": {"zengge": 10, "banlanx": 7, "starlight": 2, "wled": 130}},
+    {"id": "p_energy", "name": "Энергия под музыку", "category": "mic", "paletteId": "fire", "mic": true, "map": {"zengge": 1, "banlanx": 5, "starlight": 1, "wled": 139}}
+  ],
+  "subProtocols": {
+    "zengge_symphony": {
+      "scenes": [
+        {
+          "name": "Симфония",
+          "category": "rainbow",
+          "appendCustomPalettes": true,
+          "profiles": [
+            {"nativeId": 37, "name": "Радужный поток", "paletteId": "rainbow"},
+            {"nativeId": 29, "name": "Акварель", "paletteId": "candy"},
+            {"nativeId": 41, "name": "Триколор", "paletteId": "rgb"},
+            {"nativeId": 33, "name": "Океан", "paletteId": "ocean"},
+            {"nativeId": 39, "name": "Тёпло-бирюзовый", "paletteId": "warm_cyan"},
+            {"nativeId": 910, "name": "Закат (мягкая)", "paletteId": "sym_sunset"},
+            {"nativeId": 911, "name": "Неон (мягкая)", "paletteId": "sym_neon"},
+            {"nativeId": 912, "name": "Север (мягкая)", "paletteId": "sym_nordic"},
+            {"nativeId": 913, "name": "Янтарь (мягкая)", "paletteId": "sym_amber"}
+          ]
+        },
+        {
+          "name": "Мягкое дыхание",
+          "category": "calm",
+          "profiles": [
+            {"nativeId": 905, "name": "Тёплая свеча", "paletteId": "candle"},
+            {"nativeId": 2, "name": "Нарастание и угасание", "paletteId": "warm"},
+            {"nativeId": 43, "name": "Тёплый старт", "paletteId": "gold"}
+          ]
+        },
+        {
+          "name": "Плавный перелив всей ленты",
+          "category": "calm",
+          "appendCustomPalettes": true,
+          "profiles": [
+            {"nativeId": 901, "name": "Пастельный закат", "paletteId": "sunset"},
+            {"nativeId": 902, "name": "Лавандовый туман", "paletteId": "lav"},
+            {"nativeId": 903, "name": "Северное сияние", "paletteId": "aurora"},
+            {"nativeId": 904, "name": "Цветущая сакура", "paletteId": "sakura"},
+            {"nativeId": 1, "name": "Радуга плавно", "paletteId": "rainbow"}
+          ]
+        },
+        {"nativeId": 5, "name": "Бегущая точка", "category": "dynamic", "paletteId": "ocean"},
+        {"nativeId": 9, "name": "Наложение", "category": "dynamic", "paletteId": "candy"},
+        {"nativeId": 3, "name": "Быстрая смена", "category": "dynamic", "paletteId": "rgb"},
+        {
+          "name": "Стробоскоп",
+          "category": "dynamic",
+          "profiles": [
+            {"nativeId": 906, "name": "Свой цвет", "paletteId": "white"},
+            {"nativeId": 4, "name": "7 цветов", "paletteId": "stars"}
+          ]
+        },
+        {"nativeId": 21, "name": "Чередование", "category": "holiday", "paletteId": "xmas"},
+        {"nativeId": 19, "name": "Огни на чёрном", "category": "holiday", "paletteId": "gold"}
+      ],
+      "mic": [
+        {"nativeId": 1, "name": "Спектр", "supportsColor": true},
+        {"nativeId": 2, "name": "Звёздный взрыв", "supportsColor": true},
+        {"nativeId": 3, "name": "Отскок", "supportsColor": true},
+        {"nativeId": 6, "name": "Стробоскоп", "supportsColor": false},
+        {"nativeId": 9, "name": "Пульс", "supportsColor": true},
+        {"nativeId": 10, "name": "Барабаны", "supportsColor": true},
+        {"nativeId": 12, "name": "Водопад", "supportsColor": false},
+        {"nativeId": 15, "name": "Фейерверк", "supportsColor": false}
+      ]
+    },
+    "zengge_iotbt": {
+      "scenes": [
+        {
+          "name": "Радужный поток",
+          "category": "rainbow",
+          "profiles": [
+            {"nativeId": 22, "name": "Плавная радуга", "paletteId": "rainbow"},
+            {"nativeId": 37, "name": "Радужная волна", "paletteId": "ocean"},
+            {"nativeId": 1, "name": "Быстрая радуга", "paletteId": "rgb"}
+          ]
+        },
+        {
+          "name": "Мягкое дыхание",
+          "category": "calm",
+          "profiles": [
+            {"nativeId": 905, "name": "Тёплая свеча", "paletteId": "candle"},
+            {"nativeId": 11, "name": "Дыхание", "paletteId": "breath"},
+            {"nativeId": 2, "name": "Плавное затухание", "paletteId": "warm"}
+          ]
+        },
+        {
+          "name": "Плавный перелив всей ленты",
+          "category": "calm",
+          "appendCustomPalettes": true,
+          "profiles": [
+            {"nativeId": 901, "name": "Пастельный закат", "paletteId": "sunset"},
+            {"nativeId": 902, "name": "Лавандовый туман", "paletteId": "lav"},
+            {"nativeId": 903, "name": "Северное сияние", "paletteId": "aurora"},
+            {"nativeId": 904, "name": "Цветущая сакура", "paletteId": "sakura"}
+          ]
+        },
+        {"nativeId": 7, "name": "Поток воды", "category": "dynamic", "paletteId": "ocean"},
+        {"nativeId": 14, "name": "Бегущая волна", "category": "dynamic", "paletteId": "candy"},
+        {
+          "name": "Стробоскоп",
+          "category": "dynamic",
+          "profiles": [
+            {"nativeId": 906, "name": "Свой цвет", "paletteId": "white"},
+            {"nativeId": 4, "name": "7 цветов", "paletteId": "rgb"}
+          ]
+        },
+        {"nativeId": 15, "name": "Мерцание звёзд", "category": "holiday", "paletteId": "stars"},
+        {"nativeId": 10, "name": "Праздничные огни", "category": "holiday", "paletteId": "xmas"}
+      ],
+      "mic": [
+        {"nativeId": 1, "name": "Спектр", "supportsColor": true},
+        {"nativeId": 2, "name": "Звёздный взрыв", "supportsColor": true},
+        {"nativeId": 5, "name": "Вспышки", "supportsColor": true},
+        {"nativeId": 10, "name": "Барабаны", "supportsColor": true},
+        {"nativeId": 12, "name": "Водопад", "supportsColor": false},
+        {"nativeId": 15, "name": "Фейерверк", "supportsColor": false}
+      ]
+    },
+    "zengge_classic": {
+      "scenes": [
+        {
+          "name": "Плавный перелив всей ленты",
+          "category": "calm",
+          "appendCustomPalettes": true,
+          "profiles": [
+            {"nativeId": 901, "name": "Пастельный закат", "paletteId": "sunset"},
+            {"nativeId": 902, "name": "Лавандовый туман", "paletteId": "lav"},
+            {"nativeId": 903, "name": "Северное сияние", "paletteId": "aurora"},
+            {"nativeId": 904, "name": "Цветущая сакура", "paletteId": "sakura"},
+            {"nativeId": 37, "name": "7 цветов плавно", "paletteId": "rainbow"}
+          ]
+        },
+        {
+          "name": "Мягкое дыхание",
+          "category": "calm",
+          "profiles": [
+            {"nativeId": 905, "name": "Тёплая свеча", "paletteId": "candle"},
+            {"nativeId": 38, "name": "Красный", "paletteId": "red"},
+            {"nativeId": 39, "name": "Зелёный", "paletteId": "green"},
+            {"nativeId": 40, "name": "Синий", "paletteId": "blue"},
+            {"nativeId": 41, "name": "Жёлтый", "paletteId": "warm"},
+            {"nativeId": 44, "name": "Белый", "paletteId": "white"}
+          ]
+        },
+        {
+          "name": "Переход двух цветов",
+          "category": "holiday",
+          "profiles": [
+            {"nativeId": 45, "name": "Красно-зелёный", "paletteId": "xmas"},
+            {"nativeId": 46, "name": "Красно-синий", "paletteId": "red_blue"},
+            {"nativeId": 47, "name": "Зелёно-синий", "paletteId": "grn_blue"}
+          ]
+        },
+        {
+          "name": "Стробоскоп",
+          "category": "dynamic",
+          "profiles": [
+            {"nativeId": 906, "name": "Свой цвет", "paletteId": "white"},
+            {"nativeId": 48, "name": "7 цветов", "paletteId": "stars"}
+          ]
+        },
+        {"nativeId": 56, "name": "Прыжки 7 цветов", "category": "holiday", "paletteId": "rainbow"}
+      ],
+      "mic": [
+        {"nativeId": 1, "name": "Ритм (контроллер)", "supportsColor": false}
+      ]
+    },
+    "banlanx_gen4": {
+      "scenes": [
+        {
+          "name": "Радужная волна",
+          "category": "rainbow",
+          "profiles": [
+            {"nativeId": 5, "name": "Волна", "paletteId": "rainbow"},
+            {"nativeId": 1, "name": "Радуга", "paletteId": "rgb"},
+            {"nativeId": 2, "name": "Метеор", "paletteId": "candy"}
+          ]
+        },
+        {
+          "name": "Мягкое дыхание",
+          "category": "calm",
+          "profiles": [
+            {"nativeId": 98, "name": "Дыхание", "paletteId": "breath"},
+            {"nativeId": 905, "name": "Тёплая свеча", "paletteId": "candle"},
+            {"nativeId": 146, "name": "Градиент", "paletteId": "warm"}
+          ]
+        },
+        {
+          "name": "Плавный перелив всей ленты",
+          "category": "calm",
+          "appendCustomPalettes": true,
+          "profiles": [
+            {"nativeId": 901, "name": "Пастельный закат", "paletteId": "sunset"},
+            {"nativeId": 902, "name": "Лавандовый туман", "paletteId": "lav"},
+            {"nativeId": 903, "name": "Северное сияние", "paletteId": "aurora"},
+            {"nativeId": 904, "name": "Цветущая сакура", "paletteId": "sakura"}
+          ]
+        },
+        {"nativeId": 50, "name": "Волна", "category": "dynamic", "paletteId": "ocean"},
+        {"nativeId": 9, "name": "Огонь", "category": "dynamic", "paletteId": "fire"},
+        {"nativeId": 15, "name": "Комета", "category": "dynamic", "paletteId": "candy"},
+        {"nativeId": 105, "name": "Наслоение", "category": "dynamic", "paletteId": "rgb"},
+        {
+          "name": "Звёзды",
+          "category": "holiday",
+          "profiles": [
+            {"nativeId": 78, "name": "Тихие звёзды", "paletteId": "stars"},
+            {"nativeId": 7, "name": "Радужные звёзды", "paletteId": "gold"}
+          ]
+        },
+        {
+          "name": "Стробоскоп",
+          "category": "dynamic",
+          "profiles": [
+            {"nativeId": 906, "name": "Свой цвет", "paletteId": "white"}
+          ]
+        },
+        {"nativeId": 119, "name": "Флаг", "category": "holiday", "paletteId": "xmas"}
+      ],
+      "mic": [
+        {"nativeId": 1, "name": "Спектр", "supportsColor": false},
+        {"nativeId": 2, "name": "Спектр, один цвет", "supportsColor": true},
+        {"nativeId": 3, "name": "Звёзды", "supportsColor": false},
+        {"nativeId": 5, "name": "Энергия", "supportsColor": false},
+        {"nativeId": 7, "name": "Пульс", "supportsColor": false},
+        {"nativeId": 8, "name": "Пульс, один цвет", "supportsColor": true},
+        {"nativeId": 13, "name": "VU-метр", "supportsColor": false},
+        {"nativeId": 17, "name": "Сердцебиение", "supportsColor": false},
+        {"nativeId": 18, "name": "Вечеринка", "supportsColor": false}
+      ]
+    },
+    "banlanx_gen2": {
+      "scenes": [
+        {
+          "name": "Радужная волна",
+          "category": "rainbow",
+          "profiles": [
+            {"nativeId": 1, "name": "Радуга", "paletteId": "rainbow"},
+            {"nativeId": 3, "name": "Радужные звёзды", "paletteId": "gold"}
+          ]
+        },
+        {
+          "name": "Мягкое дыхание",
+          "category": "calm",
+          "profiles": [
+            {"nativeId": 94, "name": "Дыхание", "paletteId": "breath"},
+            {"nativeId": 905, "name": "Тёплая свеча", "paletteId": "candle"},
+            {"nativeId": 142, "name": "Градиент", "paletteId": "warm"}
+          ]
+        },
+        {
+          "name": "Плавный перелив всей ленты",
+          "category": "calm",
+          "appendCustomPalettes": true,
+          "profiles": [
+            {"nativeId": 901, "name": "Пастельный закат", "paletteId": "sunset"},
+            {"nativeId": 902, "name": "Лавандовый туман", "paletteId": "lav"},
+            {"nativeId": 903, "name": "Северное сияние", "paletteId": "aurora"},
+            {"nativeId": 904, "name": "Цветущая сакура", "paletteId": "sakura"}
+          ]
+        },
+        {"nativeId": 46, "name": "Волна", "category": "dynamic", "paletteId": "ocean"},
+        {"nativeId": 5, "name": "Огонь", "category": "dynamic", "paletteId": "fire"},
+        {"nativeId": 11, "name": "Комета", "category": "dynamic", "paletteId": "candy"},
+        {"nativeId": 74, "name": "Звёзды", "category": "calm", "paletteId": "stars"},
+        {
+          "name": "Стробоскоп",
+          "category": "dynamic",
+          "profiles": [
+            {"nativeId": 906, "name": "Свой цвет", "paletteId": "white"}
+          ]
+        },
+        {"nativeId": 115, "name": "Флаг", "category": "holiday", "paletteId": "xmas"}
+      ],
+      "mic": [
+        {"nativeId": 201, "name": "Спектр", "supportsColor": false},
+        {"nativeId": 202, "name": "Спектр, один цвет", "supportsColor": true},
+        {"nativeId": 203, "name": "Звёзды", "supportsColor": false},
+        {"nativeId": 205, "name": "Энергия", "supportsColor": false},
+        {"nativeId": 207, "name": "Пульс", "supportsColor": false},
+        {"nativeId": 213, "name": "VU-метр", "supportsColor": false},
+        {"nativeId": 217, "name": "Сердцебиение", "supportsColor": false},
+        {"nativeId": 218, "name": "Вечеринка", "supportsColor": false}
+      ]
+    },
+    "banlanx_gen1": {
+      "scenes": [
+        {"nativeId": 1, "name": "Радуга", "category": "rainbow", "paletteId": "rainbow"},
+        {
+          "name": "Мягкое дыхание",
+          "category": "calm",
+          "profiles": [
+            {"nativeId": 20, "name": "Дыхание", "paletteId": "breath"},
+            {"nativeId": 905, "name": "Тёплая свеча", "paletteId": "candle"}
+          ]
+        },
+        {
+          "name": "Плавный перелив всей ленты",
+          "category": "calm",
+          "appendCustomPalettes": true,
+          "profiles": [
+            {"nativeId": 901, "name": "Пастельный закат", "paletteId": "sunset"},
+            {"nativeId": 902, "name": "Лавандовый туман", "paletteId": "lav"},
+            {"nativeId": 903, "name": "Северное сияние", "paletteId": "aurora"},
+            {"nativeId": 904, "name": "Цветущая сакура", "paletteId": "sakura"}
+          ]
+        },
+        {"nativeId": 16, "name": "Волна", "category": "dynamic", "paletteId": "ocean"},
+        {"nativeId": 4, "name": "Метеор", "category": "dynamic", "paletteId": "candy"},
+        {"nativeId": 12, "name": "Огонь", "category": "dynamic", "paletteId": "fire"},
+        {"nativeId": 8, "name": "Звёзды", "category": "calm", "paletteId": "stars"},
+        {
+          "name": "Стробоскоп",
+          "category": "dynamic",
+          "profiles": [
+            {"nativeId": 906, "name": "Свой цвет", "paletteId": "white"}
+          ]
+        },
+        {"nativeId": 24, "name": "Праздник", "category": "holiday", "paletteId": "xmas"}
+      ],
+      "mic": [
+        {"nativeId": 101, "name": "Спектр", "supportsColor": false},
+        {"nativeId": 105, "name": "Энергия", "supportsColor": false},
+        {"nativeId": 109, "name": "Пульс", "supportsColor": false}
+      ]
+    },
+    "banlanx_gen3": {
+      "scenes": [
+        {
+          "name": "Мягкое дыхание",
+          "category": "calm",
+          "profiles": [
+            {"nativeId": 2, "name": "7 цветов", "paletteId": "breath"},
+            {"nativeId": 905, "name": "Тёплая свеча", "paletteId": "candle"},
+            {"nativeId": 5, "name": "Градиент", "paletteId": "warm"}
+          ]
+        },
+        {
+          "name": "Плавный перелив всей ленты",
+          "category": "calm",
+          "appendCustomPalettes": true,
+          "profiles": [
+            {"nativeId": 901, "name": "Пастельный закат", "paletteId": "sunset"},
+            {"nativeId": 902, "name": "Лавандовый туман", "paletteId": "lav"},
+            {"nativeId": 903, "name": "Северное сияние", "paletteId": "aurora"},
+            {"nativeId": 904, "name": "Цветущая сакура", "paletteId": "sakura"}
+          ]
+        },
+        {"nativeId": 8, "name": "Огонь", "category": "dynamic", "paletteId": "fire"},
+        {
+          "name": "Стробоскоп",
+          "category": "dynamic",
+          "profiles": [
+            {"nativeId": 906, "name": "Свой цвет", "paletteId": "white"},
+            {"nativeId": 3, "name": "7 цветов", "paletteId": "stars"}
+          ]
+        },
+        {"nativeId": 1, "name": "Прыжки 7 цветов", "category": "holiday", "paletteId": "rainbow"}
+      ],
+      "mic": [
+        {"nativeId": 101, "name": "Дыхание под музыку", "supportsColor": false},
+        {"nativeId": 102, "name": "Прыжки под музыку", "supportsColor": false},
+        {"nativeId": 103, "name": "Одноцветный ритм", "supportsColor": true}
+      ]
+    },
+    "starlight_v1": {
+      "scenes": [
+        {
+          "name": "Бегущий градиент",
+          "category": "calm",
+          "profiles": [
+            {"nativeId": 57, "name": "Пастель", "paletteId": "sunset"},
+            {"nativeId": 61, "name": "Тёпло-бирюзовый", "paletteId": "warm_cyan"},
+            {"nativeId": 62, "name": "Лаванда-океан", "paletteId": "lav"},
+            {"nativeId": 55, "name": "Радуга", "paletteId": "rainbow"},
+            {"nativeId": 59, "name": "Океан", "paletteId": "ocean"},
+            {"nativeId": 60, "name": "Золото-индиго", "paletteId": "gold_ind"},
+            {"nativeId": 58, "name": "Изумруд-рубин", "paletteId": "em_ruby"},
+            {"nativeId": 56, "name": "Триколор", "paletteId": "rgb"}
+          ]
+        },
+        {
+          "name": "Симфония",
+          "category": "rainbow",
+          "appendCustomPalettes": true,
+          "profiles": [
+            {"nativeId": 2, "name": "Радуга", "paletteId": "rainbow"},
+            {"nativeId": 3, "name": "Энергия", "paletteId": "fire"},
+            {"nativeId": 29, "name": "Акварель", "paletteId": "candy"},
+            {"nativeId": 30, "name": "Красный · Зелёный · Синий", "paletteId": "rgb"},
+            {"nativeId": 31, "name": "Золото · Бирюза · Пурпур", "paletteId": "ycp"},
+            {"nativeId": 32, "name": "Встречная волна", "paletteId": "ocean"},
+            {"nativeId": 11, "name": "Изумруд · Рубин", "paletteId": "em_ruby"},
+            {"nativeId": 12, "name": "Красный · Синий", "paletteId": "red_blue"},
+            {"nativeId": 13, "name": "Зелёный · Синий", "paletteId": "grn_blue"},
+            {"nativeId": 14, "name": "Тёпло-бирюзовый", "paletteId": "warm_cyan"},
+            {"nativeId": 15, "name": "Лаванда · Океан", "paletteId": "lav"},
+            {"nativeId": 910, "name": "Закат (мягкая)", "paletteId": "sym_sunset"},
+            {"nativeId": 911, "name": "Неон (мягкая)", "paletteId": "sym_neon"},
+            {"nativeId": 912, "name": "Север (мягкая)", "paletteId": "sym_nordic"},
+            {"nativeId": 913, "name": "Янтарь (мягкая)", "paletteId": "sym_amber"}
+          ]
+        },
+        {
+          "name": "Поток с белым",
+          "category": "holiday",
+          "profiles": [
+            {"nativeId": 70, "name": "Красный", "paletteId": "red_white"},
+            {"nativeId": 73, "name": "Тёплое золото", "paletteId": "gld_white"},
+            {"nativeId": 71, "name": "Изумруд", "paletteId": "grn_white"},
+            {"nativeId": 72, "name": "Океан", "paletteId": "blu_white"},
+            {"nativeId": 74, "name": "Бирюза", "paletteId": "cyn_white"},
+            {"nativeId": 75, "name": "Пурпур / Сакура", "paletteId": "sakura"},
+            {"nativeId": 64, "name": "Бело-красный", "paletteId": "red_white"},
+            {"nativeId": 67, "name": "Бело-золотой", "paletteId": "gld_white"},
+            {"nativeId": 68, "name": "Бело-бирюзовый", "paletteId": "cyn_white"},
+            {"nativeId": 69, "name": "Бело-лавандовый", "paletteId": "lav_white"}
+          ]
+        },
+        {
+          "name": "Бегущая строка",
+          "category": "rainbow",
+          "profiles": [
+            {"nativeId": 93, "name": "Пастель", "paletteId": "aurora"},
+            {"nativeId": 91, "name": "Радуга", "paletteId": "rainbow"},
+            {"nativeId": 84, "name": "Красный", "paletteId": "red"},
+            {"nativeId": 85, "name": "Зелёный", "paletteId": "green"},
+            {"nativeId": 86, "name": "Синий", "paletteId": "blue"},
+            {"nativeId": 87, "name": "Тёплый", "paletteId": "warm"},
+            {"nativeId": 88, "name": "Бирюза", "paletteId": "cyan"},
+            {"nativeId": 89, "name": "Пурпур", "paletteId": "purple"},
+            {"nativeId": 90, "name": "Белый", "paletteId": "white"}
+          ]
+        },
+        {
+          "name": "Комета (шлейф)",
+          "category": "dynamic",
+          "profiles": [
+            {"nativeId": 76, "name": "Радуга", "paletteId": "rainbow"},
+            {"nativeId": 77, "name": "Красный", "paletteId": "red"},
+            {"nativeId": 78, "name": "Зелёный", "paletteId": "green"},
+            {"nativeId": 79, "name": "Синий", "paletteId": "blue"},
+            {"nativeId": 80, "name": "Тёплый", "paletteId": "warm"},
+            {"nativeId": 81, "name": "Бирюза", "paletteId": "cyan"},
+            {"nativeId": 82, "name": "Пурпур", "paletteId": "purple"},
+            {"nativeId": 83, "name": "Белый", "paletteId": "white"}
+          ]
+        },
+        {
+          "name": "Раскрытие от центра",
+          "category": "holiday",
+          "profiles": [
+            {"nativeId": 37, "name": "Пастель", "paletteId": "sakura"},
+            {"nativeId": 35, "name": "Радуга", "paletteId": "rainbow"},
+            {"nativeId": 38, "name": "Красный", "paletteId": "red"},
+            {"nativeId": 39, "name": "Зелёный", "paletteId": "green"},
+            {"nativeId": 40, "name": "Синий", "paletteId": "blue"},
+            {"nativeId": 41, "name": "Тёплый", "paletteId": "warm"},
+            {"nativeId": 42, "name": "Бирюза", "paletteId": "cyan"},
+            {"nativeId": 43, "name": "Пурпур", "paletteId": "purple"},
+            {"nativeId": 44, "name": "Белый", "paletteId": "white"}
+          ]
+        },
+        {
+          "name": "Мягкое дыхание",
+          "category": "calm",
+          "profiles": [
+            {"nativeId": 47, "name": "Пастель", "paletteId": "lav"},
+            {"nativeId": 905, "name": "Тёплая свеча", "paletteId": "candle"},
+            {"nativeId": 10, "name": "Радуга", "paletteId": "breath"},
+            {"nativeId": 48, "name": "Красный", "paletteId": "red"},
+            {"nativeId": 49, "name": "Зелёный", "paletteId": "green"},
+            {"nativeId": 50, "name": "Синий", "paletteId": "blue"},
+            {"nativeId": 51, "name": "Бирюза", "paletteId": "cyan"},
+            {"nativeId": 52, "name": "Тёплый", "paletteId": "warm"},
+            {"nativeId": 53, "name": "Лаванда", "paletteId": "purple"},
+            {"nativeId": 54, "name": "Белый", "paletteId": "white"}
+          ]
+        },
+        {
+          "name": "Плавный перелив всей ленты",
+          "category": "calm",
+          "appendCustomPalettes": true,
+          "profiles": [
+            {"nativeId": 901, "name": "Пастельный закат", "paletteId": "sunset"},
+            {"nativeId": 902, "name": "Лавандовый туман", "paletteId": "lav"},
+            {"nativeId": 903, "name": "Северное сияние", "paletteId": "aurora"},
+            {"nativeId": 904, "name": "Цветущая сакура", "paletteId": "sakura"},
+            {"nativeId": 1, "name": "Радуга плавно", "paletteId": "rainbow"}
+          ]
+        },
+        {
+          "name": "Мерцание",
+          "category": "holiday",
+          "profiles": [
+            {"nativeId": 26, "name": "Золотое", "paletteId": "gold"},
+            {"nativeId": 27, "name": "Разноцветное", "paletteId": "rgb"}
+          ]
+        },
+        {
+          "name": "Стробоскоп",
+          "category": "dynamic",
+          "profiles": [
+            {"nativeId": 906, "name": "Свой цвет", "paletteId": "white"},
+            {"nativeId": 7, "name": "7 цветов", "paletteId": "stars"}
+          ]
+        },
+        {"nativeId": 4, "name": "Цветные прыжки", "category": "dynamic", "paletteId": "rgb"}
+      ],
+      "mic": [
+        {"nativeId": 1, "name": "Энергия (контроллер)", "supportsColor": false},
+        {"nativeId": 2, "name": "Ритм (контроллер)", "supportsColor": false},
+        {"nativeId": 3, "name": "Спектр (контроллер)", "supportsColor": false},
+        {"nativeId": 4, "name": "Бегущая волна (контроллер)", "supportsColor": false}
+      ]
+    }
+  }
+}
