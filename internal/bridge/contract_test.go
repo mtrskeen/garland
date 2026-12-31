@@ -1458,13 +1458,27 @@ func TestV121WledApRoutingScenePackAndAppUpdater(t *testing.T) {
 		t.Fatalf("expected INVALID_PARAMS for invalid scene pack schema, got ok=%v err=%+v", ok, berr)
 	}
 
+	// HTTPS -> HTTP downgrade redirect MUST be rejected by scenepack.updateUrl.
+	downgradeSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://example.com/scene-pack.json", http.StatusFound)
+	}))
+	defer downgradeSrv.Close()
+	netAd.PublicClient = downgradeSrv.Client()
+	ok, _, berr = callRPC(t, disp, "scenepack.updateUrl", map[string]any{"url": downgradeSrv.URL + "/scene-pack.json"})
+	if ok || berr == nil {
+		t.Fatalf("expected HTTPS->HTTP redirect rejection in scenepack.updateUrl, got ok=%v err=%+v", ok, berr)
+	}
+
 	// HTTPS scene pack download via PublicHTTPClient (never HTTPClient(true)).
-	packPayload := `{
+	// Include a customPalette with the SAME nativeId as the existing user palette to verify
+	// CompileScenePack assigns unique non-colliding nativeIds in 920..949.
+	packPayload := fmt.Sprintf(`{
 		"schema": "garland.scenePack/1",
 		"version": 7,
 		"name": "Test HTTPS Pack",
-		"palettes": [{"id": "custom_test", "name": "Тест", "colors": ["#112233", "#445566"]}]
-	}`
+		"palettes": [{"id": "custom_test", "name": "Тест", "colors": ["#112233", "#445566"]}],
+		"customPalettes": [{"id": "cp_imported_collide", "name": "Импорт", "nativeId": %d, "colors": ["#22aa44", "#4488ff"]}]
+	}`, cpNativeID)
 	packSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(packPayload))
@@ -1476,6 +1490,15 @@ func TestV121WledApRoutingScenePackAndAppUpdater(t *testing.T) {
 	if int(updPack["version"].(float64)) != 7 || updPack["source"] != "local" {
 		t.Fatalf("unexpected updated scene pack info: %+v", updPack)
 	}
+	cpsAfterImport := updPack["customPalettes"].([]any)
+	if len(cpsAfterImport) != 2 {
+		t.Fatalf("expected 2 custom palettes after import, got %+v", cpsAfterImport)
+	}
+	nid0 := int(cpsAfterImport[0].(map[string]any)["nativeId"].(float64))
+	nid1 := int(cpsAfterImport[1].(map[string]any)["nativeId"].(float64))
+	if nid0 != cpNativeID || nid1 == nid0 || nid1 < model.CustomPaletteMinID || nid1 > model.CustomPaletteMaxID {
+		t.Fatalf("expected unique non-colliding nativeIds (orig=%d), got nid0=%d nid1=%d", cpNativeID, nid0, nid1)
+	}
 	evMu.Lock()
 	ce := catalogEvents
 	evMu.Unlock()
@@ -1485,11 +1508,12 @@ func TestV121WledApRoutingScenePackAndAppUpdater(t *testing.T) {
 
 	// Reset reverts to built-in version 1 while keeping custom palettes.
 	resetRes := mustRPC(t, disp, "scenepack.reset", map[string]any{"keepCustom": true})
-	if resetRes["source"] != "builtin" || len(resetRes["customPalettes"].([]any)) != 1 {
-		t.Fatalf("reset should revert to builtin and keep custom palette, got %+v", resetRes)
+	if resetRes["source"] != "builtin" || len(resetRes["customPalettes"].([]any)) != 2 {
+		t.Fatalf("reset should revert to builtin and keep custom palettes, got %+v", resetRes)
 	}
 
-	// Delete custom palette.
+	// Delete both custom palettes.
+	mustRPC(t, disp, "scenepack.deletePalette", map[string]any{"id": "cp_imported_collide"})
 	delRes := mustRPC(t, disp, "scenepack.deletePalette", map[string]any{"id": cpID})
 	if len(delRes["customPalettes"].([]any)) != 0 {
 		t.Fatalf("expected 0 custom palettes after delete, got %+v", delRes["customPalettes"])
@@ -1568,6 +1592,23 @@ func TestV121WledApRoutingScenePackAndAppUpdater(t *testing.T) {
 			return errors.New("PENDING_PERMISSION:grant unknown sources")
 		}
 		return nil
+	}
+
+	// HTTPS -> HTTP downgrade redirect in CheckAppUpdate MUST be rejected.
+	netAd.PublicClient = downgradeSrv.Client()
+	ok, _, berr = callRPC(t, disp, "app.checkUpdate", map[string]any{"force": true, "repo": downgradeSrv.URL + "/releases/latest"})
+	if ok || berr == nil {
+		t.Fatalf("expected HTTPS->HTTP redirect rejection in app.checkUpdate, got ok=%v err=%+v", ok, berr)
+	}
+	netAd.PublicClient = &http.Client{Transport: baseTr}
+
+	// Missing SHA-256 checksum asset MUST refuse installation (fail closed).
+	ok, _, berr = callRPC(t, disp, "app.installUpdate", map[string]any{
+		"apkUrl":    "https://github.com/mtrskeen/garland/releases/download/v1.3.0/garland-release.apk",
+		"sha256Url": "",
+	})
+	if ok || berr == nil || berr.Code != model.ErrInvalidParams || installedPath != "" {
+		t.Fatalf("expected INVALID_PARAMS when sha256Url is missing, ok=%v err=%+v installed=%q", ok, berr, installedPath)
 	}
 
 	chk := mustRPC(t, disp, "app.checkUpdate", map[string]any{"force": true, "repo": relSrv.URL + "/releases/latest"})

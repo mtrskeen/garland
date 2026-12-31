@@ -589,26 +589,26 @@ public final class WledNetBridge {
     }
 
     private void handleApNetworkLost(Network network, ConnectivityManager.NetworkCallback ownerCb) {
-        ConnectivityManager.NetworkCallback toUnregister = null;
+        ConnectivityManager.NetworkCallback toUnregister1 = null;
+        ConnectivityManager.NetworkCallback toUnregister2 = null;
         boolean lostActive = false;
         synchronized (apLock) {
             if (network != null && network.equals(apNetwork)) {
                 try { if (cm != null) cm.bindProcessToNetwork(null); } catch (Exception ignored) {}
                 apNetwork = null;
                 activeApSsid = "";
-                if (apCallback == ownerCb) {
-                    toUnregister = ownerCb;
-                    apCallback = null;
-                }
-                if (apManualCallback == ownerCb) {
-                    toUnregister = ownerCb;
-                    apManualCallback = null;
-                }
+                toUnregister1 = apCallback;
+                apCallback = null;
+                toUnregister2 = apManualCallback;
+                apManualCallback = null;
                 lostActive = true;
             }
         }
-        if (toUnregister != null && cm != null) {
-            try { cm.unregisterNetworkCallback(toUnregister); } catch (Exception ignored) {}
+        if (toUnregister1 != null && cm != null) {
+            try { cm.unregisterNetworkCallback(toUnregister1); } catch (Exception ignored) {}
+        }
+        if (toUnregister2 != null && toUnregister2 != toUnregister1 && cm != null) {
+            try { cm.unregisterNetworkCallback(toUnregister2); } catch (Exception ignored) {}
         }
         if (lostActive) {
             NativeCore c = core;
@@ -670,15 +670,25 @@ public final class WledNetBridge {
         AtomicBoolean cancelled = new AtomicBoolean(false);
         final Network[] bound = new Network[1];
         final boolean[] boundViaManual = new boolean[1];
+        final String[] manualHitIp = new String[1];
         final boolean[] unavailable = new boolean[1];
+        final Set<Network> probingManual = new HashSet<>();
+        final ExecutorService manualProbeExec = Executors.newCachedThreadPool();
 
         ConnectivityManager.NetworkCallback specCb = new ConnectivityManager.NetworkCallback() {
             @Override
             public void onAvailable(Network network) {
                 boolean reject = false;
                 synchronized (apLock) {
-                    if (cancelled.get() || bound[0] != null || apCallback != this) {
+                    if (cancelled.get() || apCallback != this) {
                         reject = true;
+                    } else if (bound[0] != null) {
+                        // If manualWatchCb already adopted this exact specifier-created Network,
+                        // keep specCb registered so Android 10-15 does not tear down the AP link!
+                        if (!network.equals(bound[0])) {
+                            reject = true;
+                            apCallback = null;
+                        }
                     } else {
                         bound[0] = network;
                         boundViaManual[0] = false;
@@ -710,7 +720,9 @@ public final class WledNetBridge {
         };
 
         // Parallel watcher: if the user switches Wi-Fi manually in Android settings/quick-panel
-        // to the WLED AP while WifiNetworkSpecifier is waiting, grab it immediately!
+        // to the WLED AP while WifiNetworkSpecifier is waiting, confirm live WLED /json on an
+        // executor thread before adopting (never hijacking unrelated unvalidated Wi-Fi networks
+        // and never unregistering specCb while active).
         ConnectivityManager.NetworkCallback manualWatchCb = new ConnectivityManager.NetworkCallback() {
             private void maybeAdopt(Network net) {
                 if (net == null || cancelled.get()) return;
@@ -727,14 +739,40 @@ public final class WledNetBridge {
                     return;
                 }
                 synchronized (apLock) {
-                    if (cancelled.get() || bound[0] != null || apManualCallback != this) return;
-                    bound[0] = net;
-                    boundViaManual[0] = true;
-                    apNetwork = net;
-                    activeApSsid = cleanSsid;
-                    try { cm.bindProcessToNetwork(net); } catch (Exception ignored) {}
+                    if (bound[0] != null || cancelled.get() || apManualCallback != this) return;
+                    if (!probingManual.add(net)) return;
                 }
-                latch.countDown();
+                final ConnectivityManager.NetworkCallback self = this;
+                try {
+                    manualProbeExec.execute(() -> {
+                        try {
+                            if (cancelled.get()) return;
+                            String csv = extractGatewayCandidates(net);
+                            String hitIp = probeWledOnNetwork(net, csv);
+                            if (hitIp == null) {
+                                return;
+                            }
+                            synchronized (apLock) {
+                                if (cancelled.get() || bound[0] != null || apManualCallback != self) return;
+                                bound[0] = net;
+                                boundViaManual[0] = true;
+                                manualHitIp[0] = hitIp;
+                                apNetwork = net;
+                                activeApSsid = cleanSsid;
+                                try { cm.bindProcessToNetwork(net); } catch (Exception ignored) {}
+                            }
+                            latch.countDown();
+                        } finally {
+                            synchronized (apLock) {
+                                probingManual.remove(net);
+                            }
+                        }
+                    });
+                } catch (Exception ignored) {
+                    synchronized (apLock) {
+                        probingManual.remove(net);
+                    }
+                }
             }
 
             @Override
@@ -775,6 +813,7 @@ public final class WledNetBridge {
             cm.requestNetwork(specReq, specCb, 20000);
         } catch (Exception e) {
             cancelled.set(true);
+            manualProbeExec.shutdownNow();
             disconnectAp();
             // Last-chance check for a manually joined AP.
             for (Network candNet : findCandidateApWifiNetworks(cleanSsid)) {
@@ -791,27 +830,33 @@ public final class WledNetBridge {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             cancelled.set(true);
+            manualProbeExec.shutdownNow();
             disconnectAp();
             return "ERROR:WLED_AP_CONNECT_FAILED:Interrupted";
+        } finally {
+            manualProbeExec.shutdownNow();
         }
 
         boolean ok;
         boolean viaManual;
         Network joinedNet;
+        String confirmedIp;
         ConnectivityManager.NetworkCallback toUnregister = null;
         synchronized (apLock) {
             ok = !cancelled.get() && bound[0] != null && apNetwork != null;
             viaManual = boundViaManual[0];
             joinedNet = bound[0];
+            confirmedIp = manualHitIp[0];
             if (ok) {
-                if (viaManual) {
-                    toUnregister = specCb;
-                    apCallback = manualWatchCb;
-                    apManualCallback = null;
-                } else {
+                if (!viaManual) {
+                    // Joined directly via WifiNetworkSpecifier: drop the passive manual watcher,
+                    // keep specCb alive in apCallback for the entire AP session.
                     toUnregister = manualWatchCb;
                     apManualCallback = null;
                 }
+                // When viaManual is true, intentionally keep BOTH specCb and manualWatchCb
+                // registered until disconnectAp()/onLost() so Android never tears down a
+                // WifiNetworkSpecifier-managed network if manualWatchCb fired first.
             } else {
                 cancelled.set(true);
             }
@@ -836,7 +881,7 @@ public final class WledNetBridge {
         }
 
         waitForIpv4LinkProperties(joinedNet, 1500);
-        String candidates = extractGatewayCandidates(joinedNet);
+        String candidates = prependCandidate(confirmedIp, extractGatewayCandidates(joinedNet));
         NativeCore c = core;
         if (c != null) {
             c.nativeOnLanState("wifi", "", cleanSsid);

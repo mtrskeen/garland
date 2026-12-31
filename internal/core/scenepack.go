@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -166,8 +167,21 @@ func (e *Engine) UpdateScenePackFromURL(ctx context.Context, rawURL string) (map
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "Garland/"+appVersion)
 
-	client := e.net.PublicHTTPClient()
-	resp, err := client.Do(req)
+	baseClient := e.net.PublicHTTPClient()
+	dlClient := &http.Client{
+		Transport: baseClient.Transport,
+		Timeout:   10 * time.Second,
+		CheckRedirect: func(r *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("too many redirects")
+			}
+			if !strings.EqualFold(r.URL.Scheme, "https") || r.URL.Host == "" || r.URL.User != nil {
+				return model.NewError(model.ErrInvalidParams, "scene pack redirect must use https:// without credentials")
+			}
+			return nil
+		},
+	}
+	resp, err := dlClient.Do(req)
 	if err != nil {
 		return nil, model.NewError(model.ErrLANUnavailable, "failed to download scene pack: "+err.Error())
 	}

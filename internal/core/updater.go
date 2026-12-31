@@ -196,7 +196,7 @@ func ParseGitHubRelease(raw []byte, currentVer, repoSetting string) (*AppUpdateI
 			info.SHA256URL = strings.TrimSpace(a.BrowserDownloadURL)
 		}
 	}
-	if !doc.Draft && !doc.Prerelease && info.ApkURL != "" {
+	if !doc.Draft && !doc.Prerelease && info.ApkURL != "" && info.SHA256URL != "" {
 		info.Available = IsNewerVersion(doc.TagName, currentVer)
 	}
 	return info, nil
@@ -258,7 +258,28 @@ func (e *Engine) CheckAppUpdate(ctx context.Context, force bool, repoOverride st
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "Garland/"+appVersion)
 
-	resp, err := e.net.PublicHTTPClient().Do(req)
+	baseClient := e.net.PublicHTTPClient()
+	_, isGitHubOrigin := ValidateGitHubAssetURL(endpoint)
+	checkClient := &http.Client{
+		Transport: baseClient.Transport,
+		Timeout:   10 * time.Second,
+		CheckRedirect: func(r *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("too many redirects")
+			}
+			if isGitHubOrigin == nil {
+				if _, err := ValidateGitHubAssetURL(r.URL.String()); err != nil {
+					return err
+				}
+				return nil
+			}
+			if !strings.EqualFold(r.URL.Scheme, "https") || r.URL.Host == "" || r.URL.User != nil {
+				return model.NewError(model.ErrInvalidParams, "release check redirect must use https:// without credentials")
+			}
+			return nil
+		},
+	}
+	resp, err := checkClient.Do(req)
 	if err != nil {
 		if !force {
 			return &AppUpdateInfo{
@@ -348,10 +369,11 @@ func (e *Engine) InstallAppUpdate(ctx context.Context, apkURL, sha256URL string)
 	if _, err := ValidateGitHubAssetURL(apkURL); err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(sha256URL) != "" {
-		if _, err := ValidateGitHubAssetURL(sha256URL); err != nil {
-			return nil, err
-		}
+	if strings.TrimSpace(sha256URL) == "" {
+		return nil, model.NewError(model.ErrInvalidParams, "release is missing required SHA-256 checksum asset")
+	}
+	if _, err := ValidateGitHubAssetURL(sha256URL); err != nil {
+		return nil, err
 	}
 
 	baseClient := e.net.PublicHTTPClient()
@@ -369,30 +391,26 @@ func (e *Engine) InstallAppUpdate(ctx context.Context, apkURL, sha256URL string)
 		},
 	}
 
-	expectedSHA := ""
-	if strings.TrimSpace(sha256URL) != "" {
-		sctx, scancel := context.WithTimeout(ctx, 10*time.Second)
-		sreq, err := http.NewRequestWithContext(sctx, http.MethodGet, sha256URL, nil)
-		if err != nil {
-			scancel()
-			return nil, model.NewError(model.ErrInvalidParams, err.Error())
-		}
-		sreq.Header.Set("User-Agent", "Garland/"+appVersion)
-		sresp, err := downloadClient.Do(sreq)
+	sctx, scancel := context.WithTimeout(ctx, 10*time.Second)
+	sreq, err := http.NewRequestWithContext(sctx, http.MethodGet, sha256URL, nil)
+	if err != nil {
 		scancel()
-		if err != nil {
-			return nil, model.NewError(model.ErrLANUnavailable, "failed to download APK checksum: "+err.Error())
-		}
-		rawSha, rerr := io.ReadAll(io.LimitReader(sresp.Body, maxSHA256TextBytes))
-		_ = sresp.Body.Close()
-		if rerr != nil || sresp.StatusCode < 200 || sresp.StatusCode >= 300 {
-			return nil, model.NewError(model.ErrLANUnavailable, fmt.Sprintf("checksum download failed (HTTP %d)", sresp.StatusCode))
-		}
-		parsedSha, perr := ParseSHA256Text(string(rawSha))
-		if perr != nil {
-			return nil, perr
-		}
-		expectedSHA = parsedSha
+		return nil, model.NewError(model.ErrInvalidParams, err.Error())
+	}
+	sreq.Header.Set("User-Agent", "Garland/"+appVersion)
+	sresp, err := downloadClient.Do(sreq)
+	scancel()
+	if err != nil {
+		return nil, model.NewError(model.ErrLANUnavailable, "failed to download APK checksum: "+err.Error())
+	}
+	rawSha, rerr := io.ReadAll(io.LimitReader(sresp.Body, maxSHA256TextBytes))
+	_ = sresp.Body.Close()
+	if rerr != nil || sresp.StatusCode < 200 || sresp.StatusCode >= 300 {
+		return nil, model.NewError(model.ErrLANUnavailable, fmt.Sprintf("checksum download failed (HTTP %d)", sresp.StatusCode))
+	}
+	expectedSHA, perr := ParseSHA256Text(string(rawSha))
+	if perr != nil {
+		return nil, perr
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apkURL, nil)
@@ -436,7 +454,7 @@ func (e *Engine) InstallAppUpdate(ctx context.Context, apkURL, sha256URL string)
 	}
 
 	actualSHA := hex.EncodeToString(hasher.Sum(nil))
-	if expectedSHA != "" && !strings.EqualFold(actualSHA, expectedSHA) {
+	if expectedSHA == "" || !strings.EqualFold(actualSHA, expectedSHA) {
 		return nil, model.NewError(model.ErrInvalidParams, "APK SHA-256 checksum mismatch")
 	}
 

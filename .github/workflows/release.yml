@@ -86,6 +86,7 @@ jobs:
             echo "Missing signing secrets (GARLAND_SIGNING_KEY_PK8_B64+GARLAND_SIGNING_CERT_PEM_B64 or GARLAND_KEYSTORE_P12_B64+GARLAND_KEY_PASS)" >&2
             exit 1
           fi
+          cp internal/model/default_scenepack.json build/scene-pack.json
           (cd build && sha256sum garland-release.apk > garland-release.apk.sha256)
           cat build/garland-release.apk.sha256
 
@@ -99,11 +100,13 @@ jobs:
             gh release upload "$TAG_NAME" \
               build/garland-release.apk \
               build/garland-release.apk.sha256 \
+              build/scene-pack.json \
               --clobber
           else
             gh release create "$TAG_NAME" \
               build/garland-release.apk \
               build/garland-release.apk.sha256 \
+              build/scene-pack.json \
               --title "Garland $TAG_NAME" \
               --generate-notes
           fi

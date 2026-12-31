@@ -488,33 +488,19 @@ func CompileScenePack(base, overlay *ScenePackDoc, customPalettes []CustomPalett
 		softStops[ss.NativeID] = rgbs
 	}
 
-	// Assign/validate custom palettes into softStops (920..949).
-	cleanCustom := make([]CustomPalette, 0, len(customPalettes))
-	usedNative := make(map[int]bool)
-	for _, cp := range customPalettes {
-		if cp.NativeID >= CustomPaletteMinID && cp.NativeID <= CustomPaletteMaxID {
-			usedNative[cp.NativeID] = true
-		}
+	// Assign/validate custom palettes into softStops (920..949), strictly guaranteeing
+	// unique nativeIds so imported packs can never overwrite existing user palettes.
+	type validCustom struct {
+		id      string
+		name    string
+		wantNID int
+		normHex []string
+		rgbs    []RGB
 	}
-	nextNative := func() int {
-		for id := CustomPaletteMinID; id <= CustomPaletteMaxID; id++ {
-			if !usedNative[id] {
-				usedNative[id] = true
-				return id
-			}
-		}
-		return 0
-	}
+	candidates := make([]validCustom, 0, len(customPalettes))
 	for _, cp := range customPalettes {
-		if len(cleanCustom) >= MaxCustomPalettes {
+		if len(candidates) >= MaxCustomPalettes {
 			break
-		}
-		nid := cp.NativeID
-		if nid < CustomPaletteMinID || nid > CustomPaletteMaxID {
-			nid = nextNative()
-		}
-		if nid == 0 {
-			continue
 		}
 		rgbs := make([]RGB, 0, len(cp.Colors))
 		normHex := make([]string, 0, len(cp.Colors))
@@ -532,13 +518,50 @@ func CompileScenePack(base, overlay *ScenePackDoc, customPalettes []CustomPalett
 		if !valid || len(rgbs) < MinPaletteStopColors {
 			continue
 		}
-		cleanCustom = append(cleanCustom, CustomPalette{
-			ID:       cp.ID,
-			Name:     strings.TrimSpace(cp.Name),
-			NativeID: nid,
-			Colors:   normHex,
+		candidates = append(candidates, validCustom{
+			id:      cp.ID,
+			name:    strings.TrimSpace(cp.Name),
+			wantNID: cp.NativeID,
+			normHex: normHex,
+			rgbs:    rgbs,
 		})
-		softStops[nid] = rgbs
+	}
+
+	assignedNative := make(map[int]bool, len(candidates))
+	finalNID := make([]int, len(candidates))
+	// Pass 1: keep valid, non-colliding nativeIds in priority order (existing palettes first).
+	for i, c := range candidates {
+		if c.wantNID >= CustomPaletteMinID && c.wantNID <= CustomPaletteMaxID && !assignedNative[c.wantNID] {
+			assignedNative[c.wantNID] = true
+			finalNID[i] = c.wantNID
+		}
+	}
+	// Pass 2: assign free nativeIds for missing, out-of-range, or colliding entries.
+	nextFreeNative := func() int {
+		for id := CustomPaletteMinID; id <= CustomPaletteMaxID; id++ {
+			if !assignedNative[id] {
+				assignedNative[id] = true
+				return id
+			}
+		}
+		return 0
+	}
+	cleanCustom := make([]CustomPalette, 0, len(candidates))
+	for i, c := range candidates {
+		nid := finalNID[i]
+		if nid == 0 {
+			nid = nextFreeNative()
+		}
+		if nid == 0 {
+			continue
+		}
+		cleanCustom = append(cleanCustom, CustomPalette{
+			ID:       c.id,
+			Name:     c.name,
+			NativeID: nid,
+			Colors:   c.normHex,
+		})
+		softStops[nid] = c.rgbs
 	}
 	merged.CustomPalettes = cleanCustom
 
