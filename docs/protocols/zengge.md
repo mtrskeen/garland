@@ -2,23 +2,23 @@
 title: "Протокол BLE GATT: Zengge (BLEv2 / LEDnetWF / IOTBT / MagicHome2)"
 ---
 
-# Протокол BLE GATT: Zengge (`com.zengge.blev2` / `LEDnetWF` / `IOTBT`)
+# Протокол BLE GATT: Zengge (`LEDnetWF` / `IOTBT`)
 
-Спецификация извлечена статическим реверс-инжинирингом штатных APK `com.zengge.blev2` (версия `1.5.7`, Java BLE SDK `com.zengge.hagallbjarkan.*`, `com.example.blelibrary.*`, `com.zengge.wifi.*` + Flutter 3.3.3 `libapp.so` + `libzg_music_converter.so`) и `com.zengge.wifi` (Magic Home Pro v1.9.9), со сверкой по аппаратно подтверждённым трассам `LEDnetWF` / `IOTBT` / `MagicHome2`. Документ строго языково-нейтрален.
+Спецификация описывает протокол BLE-контроллеров семейства Zengge (`LEDnetWF`, `IOTBT`, `MagicHome2`, линейки Classic / Unified / Symphony) по аппаратно подтверждённым трассам и побайтовому контракту. Документ строго языково-нейтрален.
 
 ---
 
 ## 1. Обнаружение по BLE (Advertising, Company ID и идентификация семейства)
 
-### 1.1. Современное семейство `ZGHB` (`LEDnetWF` / `IOTBT` / `ZENGGE BLEv2`)
-Из `com.zengge.hagallbjarkan.device.ZGHBDevice` и `com.example.blelibrary.scan.LEDNetWFDevice` извлечена точная схема разбора BLE `ScanRecord`:
+### 1.1. Современное семейство (`LEDnetWF` / `IOTBT` / `ZENGGE BLEv2`)
+Схема разбора BLE `ScanRecord`:
 
 - **Локальное имя (AD Type `0x09`):** обычно начинается с `LEDnetWF`, `IOTBT`, `IOTWF`, `FluxNet`, `Armacost` (обязательно наличие AD `0x09`).
 - **Company ID / Service Data ID (`manufacturer = (b[1] << 8) | b[2]` в big-endian):**
-  - В `LEDNetWFDevice`: `0x5A50` (`23120`), `0x5A51` (`23121`), `0x5A52` (`23122`).
-  - В `ZGHBDevice`: `0x5A53`..`0x5A5D` (`23123`–`23133`), а также диапазоны `0x5A20`–`0x5A2F` (`23072`–`23087`), `0x5A60`–`0x5A8F` (`23136`–`23183`). В little-endian Company ID (как отдаёт Android `ScanRecord.getManufacturerSpecificData()`) это соответствует идентификаторам с младшим байтом `0x5A` или `0x5Axx` (`0x5A02` в Service Data `0x16`).
+  - Классическая линейка `LEDnetWF`: `0x5A50` (`23120`), `0x5A51` (`23121`), `0x5A52` (`23122`).
+  - Современная линейка BLE v2: `0x5A53`..`0x5A5D` (`23123`–`23133`), а также диапазоны `0x5A20`–`0x5A2F` (`23072`–`23087`), `0x5A60`–`0x5A8F` (`23136`–`23183`). В little-endian Company ID (как отдаёт Android `ScanRecord.getManufacturerSpecificData()`) это соответствует идентификаторам с младшим байтом `0x5A` или `0x5Axx` (`0x5A02` в Service Data `0x16`).
 
-#### Разметка байтов рекламы (`ZGHBDevice.newDevice`)
+#### Разметка байтов рекламы (BLE v2)
 Если присутствует только AD `0xFF` (29 байт), или пара AD `0x16` (16/29 байт) + AD `0xFF` (29 байт):
 
 | Смещение `b[i]` (в AD `0x16` или `0xFF`) | Поле | Описание |
@@ -41,8 +41,8 @@ title: "Протокол BLE GATT: Zengge (BLEv2 / LEDnetWF / IOTBT / MagicHome2
 
 ## 2. GATT-сервисы, характеристики, MTU и тайминги
 
-### 2.1. Современные контроллеры (`ZGHB` / `LEDnetWF` / `IOTBT` / `MagicHome2`)
-Подтверждено в `com.zengge.hagallbjarkan.handler.zghb.Service` и `HBConnectionImpl`:
+### 2.1. Современные контроллеры (`LEDnetWF` / `IOTBT` / `MagicHome2`)
+Основной GATT-профиль контроллеров BLE v2:
 
 | Роль | 16-bit UUID | Полный 128-bit UUID | Операции |
 |---|---|---|---|
@@ -57,7 +57,7 @@ title: "Протокол BLE GATT: Zengge (BLEv2 / LEDnetWF / IOTBT / MagicHome2
 | Запись команд | `0xFFE5` | `0xFFE9` | Write / Write Without Response |
 | Уведомления | `0xFFE0` | `0xFFE4` | Notify |
 
-### 2.3. Жизненный цикл и тайминги (`HBConnectionImpl`)
+### 2.3. Жизненный цикл и тайминги соединения
 1. Подключение с `TRANSPORT_LE`, обнаружение сервисов.
 2. Запрос MTU = **186** (`0xBA`, в коде `CipherSuite` константа `185`/`186`); эффективный размер сегмента = `min(negotiated_mtu - 4, 255)` для транспорта v0 (`bleVersion < 8`) или `min(negotiated_mtu - 4, 512)` для v1 (`bleVersion >= 8`).
 3. Подписка на Notify характеристики `0xFF02` (`CCCD 0x2902`), запрос `CONNECTION_PRIORITY_HIGH`.
@@ -66,9 +66,9 @@ title: "Протокол BLE GATT: Zengge (BLEv2 / LEDnetWF / IOTBT / MagicHome2
 
 ---
 
-## 3. Транспортное кадрирование `0xFFFF` (`LowerTransportLayerEncoder/Decoder`)
+## 3. Транспортное кадрирование `0xFFFF`
 
-Каждая команда к `0xFF01` (и ответ из `0xFF02`) упакована в транспортный слой Zengge (`com.zengge.hagallbjarkan.protocol.zgble.LowerTransportLayerEncoder`).
+Каждая команда к `0xFF01` (и ответ из `0xFF02`) упакована в транспортный слой Zengge.
 
 ### 3.1. Байт управления `ctrl` (byte 0)
 | Биты | Назначение |
@@ -103,7 +103,7 @@ title: "Протокол BLE GATT: Zengge (BLEv2 / LEDnetWF / IOTBT / MagicHome2
 - Продолжение — **6 байт**: `[0x41] [seq] [frag_hi] [frag_lo] [chunk_len_hi] [chunk_len_lo]`.
 
 ### 3.4. Контрольная сумма внутренних команд
-Для всех классических/Unified/Symphony команд (`0x31`, `0x35`, `0x38`, `0x3B`, `0x41`, `0x42`, `0x61`, `0x71`, `0x72`, `0x73`, `0x81`) последний байт `payload` — это контрольная сумма по модулю 256 (`com.zengge.wifi.COMM.Protocol.b.b()`):
+Для всех классических/Unified/Symphony команд (`0x31`, `0x35`, `0x38`, `0x3B`, `0x41`, `0x42`, `0x61`, `0x71`, `0x72`, `0x73`, `0x81`) последний байт `payload` — это контрольная сумма по модулю 256:
 ```text
 checksum = (sum(payload[0 .. N-2]) & 0xFF)
 ```
@@ -124,7 +124,7 @@ checksum = (sum(payload[0 .. N-2]) & 0xFF)
 | **RGB (`0x31`, 9 байт, RGBWW/стандарт)** | `0x0B` | `31 <R> <G> <B> 00 00 F0 0F <chk>` | Красный: `31 FF 00 00 00 00 F0 0F 2F` |
 | **RGBW (`0x31`, 8 байт)** | `0x0B` | `31 <R> <G> <B> <W> 00 0F <chk>` | Белый+красный: `31 FF 00 00 80 00 0F BF` |
 | **CCT / Белый (`0x31`, 9 байт)** | `0x0B` | `31 00 00 00 <WW> <CW> 0F 0F <chk>` | 50/50: `31 00 00 00 80 80 0F 0F 4F` |
-| **Unified HSV (`0x3B`, BLE v5+, `d.java`)** | `0x0B` | `3B A1 <HS_hi> <HS_lo> <V> 00 00 <delay_24be> 00 00 <chk>`, где `HS = (H << 7) | S`, `H` ∈ `0..360`, `S,V` ∈ `0..100` | Красный 100% (`H=0,S=100,V=100`):<br>`3B A1 00 64 64 00 00 00 00 00 00 00 A4` |
+| **Unified HSV (`0x3B`, BLE v5+)** | `0x0B` | `3B A1 <HS_hi> <HS_lo> <V> 00 00 <delay_24be> 00 00 <chk>`, где `HS = (H << 7) | S`, `H` ∈ `0..360`, `S,V` ∈ `0..100` | Красный 100% (`H=0,S=100,V=100`):<br>`3B A1 00 64 64 00 00 00 00 00 00 00 A4` |
 | **Unified Яркость (`0x3B 0x01`)** | `0x0B` | `3B 01 00 00 <V> 00 <V> <delay_24be> 00 00 <chk>` (`V` ∈ `0..100`) | 50%: `3B 01 00 00 32 00 32 00 00 00 00 00 A0` |
 | **Unified CCT (`0x3B 0xB1`)** | `0x0B` | `3B B1 00 00 00 <temp_pct> <bright_pct> <delay_24be> 00 00 <chk>` (`temp_pct` `0`=тёплый..`100`=холодный) | Нейтр. 80%: `3B B1 00 00 00 32 50 00 00 00 00 00 6E` |
 | **Опрос состояния (Classic `0x81`)** | `0x0A` | `81 8A 8B 96` | `81 8A 8B 96` |
@@ -133,8 +133,8 @@ checksum = (sum(payload[0 .. N-2]) & 0xFF)
 *(Легаси BLE `0xFFE5`/`0xFFE9`: питание `CC 23 33` (ВКЛ) / `CC 24 33` (ВЫКЛ); RGB `56 <R> <G> <B> 00 F0 AA`; White `56 00 00 00 <W> 0F AA`; сцена `BB <mode> <speed> 44`; опрос `EF 01 77`.)*
 
 ### 4.2. Адресные / Symphony (`0xA1`–`0xA9`, `0x56`, `0x80`)
-Подтверждено в `com.zengge.wifi.COMM.Protocol.b.java`, `d.java`, `q.java`:
-- **Встроенный эффект Symphony (`0x42`, 5 байт):** `42 <effect_id:1..100> <speed:1..100> <brightness:1..100> <chk>` (на `0xA6` до 227 эффектов, на `0xA9` до 131; внимание: в `q.java` порядок аргументов `(id, speed, bright)` раскладывается в `[0x42, id, bright, speed, chk]` в старых прошивках и `[0x42, id, speed, bright, chk]` в новых — проверять по `productId`).
+Формат команд сцен и эффектов:
+- **Встроенный эффект Symphony (`0x42`, 5 байт):** `42 <effect_id:1..100> <speed:1..100> <brightness:1..100> <chk>` (на `0xA6` до 227 эффектов, на `0xA9` до 131; в старых прошивках порядок аргументов `[0x42, id, bright, speed, chk]`, в новых — `[0x42, id, speed, bright, chk]`, проверяется по `productId`).
 - **Сцены Symphony с палитрой (`0x38`, 5 байт):** `38 <mode:1..44> <speed:1..100> <brightness:1..100> <chk>`.
 - **Статические/двухцветные эффекты с фоном (`0x41`, 13 байт):** `41 <mode:1..10> <FG_R> <FG_G> <FG_B> <BG_R> <BG_G> <BG_B> <speed> <dir> 00 F0 <chk>`.
 - **Классический 16-bit режим Symphony (`0x61`, 6 байт, `b.N()`):** `61 <mode_hi> <mode_lo> <speed> 0F <chk>`.
@@ -148,7 +148,7 @@ checksum = (sum(payload[0 .. N-2]) & 0xFF)
   `E1 21 00 <brightness:1..100> <pattern_id:0x01..0x25> <sub_mode> <flags> <param8> <speed:1..100> 00 00 00 00 00 00 <num_colors> [<H:0..255> <S:0..100> <B:0..100> 00 00] × num_colors` (`cmdId = 0x0A`).
 
 ### 4.4. Декодирование Notify-ответа состояния (`0x81`, 14 байт)
-Из `com.zengge.wifi.COMM.Protocol.b.a.c()`:
+Таблица кодов встроенных сцен классической линейки:
 
 | Смещение | Поле | Описание |
 |---|---|---|
@@ -207,13 +207,13 @@ checksum = (sum(payload[0 .. N-2]) & 0xFF)
 ### А. Встроенный аппаратный микрофон контроллера (целевой режим)
 В зависимости от поколения контроллера Zengge использует **четыре чётко различаемых формата команд аппаратного микрофона**:
 
-1. **Простой контроллер с микрофоном (`0x08`, `0x48` — `COMM/Protocol/o.java`, 5 байт, с `chk`):**
+1. **Простой контроллер с микрофоном (`0x08`, `0x48`, 5 байт, с `chk`):**
    ```text
    73 <enable:01|00> <sensitivity:1..100> 0F <chk>
    ```
    - Пример (включить, чувствительность 50% = `0x32`): `73 01 32 0F B5` (в транспортной обёртке `cmdId = 0x0B`).
 
-2. **Symphony с аппаратным микрофоном (`0xA2`, `0xA3`–`0xA9` — `COMM/Protocol/d0.java`, 13 байт, с `chk`):**
+2. **Symphony с аппаратным микрофоном (`0xA2`, `0xA3`–`0xA9`, 13 байт, с `chk`):**
    ```text
    73 <enable:01|00> <source:27=device_mic|26=app_mic> <effect_id:1..255> <FG_R> <FG_G> <FG_B> <BG_R> <BG_G> <BG_B> <sensitivity:0..100> <brightness:0..100> <chk>
    ```
@@ -231,5 +231,5 @@ checksum = (sum(payload[0 .. N-2]) & 0xFF)
    - Выбор режима: `EC 03 00 <bright:1..100> <mode:1..9> 00 <sens_or_bright:1..100> <num_colors> [<H> <S> <B> 00 00]...` (`1`=Sync Breath, `2`=Async Breath, `3`=Gradient, `4`=Jump, `5`=Strobe, `6`=Background Flicker, `7`=Columnar Rhythm, `8`=Water, `9`=Spectrum).
    - Упрощённый аппаратный микрофон (`0xE0 0x10`, 12 байт, без `chk`): `E0 10 <01|00> <mode> <sens:0..200> 00 00 00 00 00 00 00`.
 
-### Б. Потоковый анализ с микрофона телефона (`libzg_music_converter.so` — вне основного контура)
-Нативная библиотека `libzg_music_converter.so` (функции `a_fft`, `get_beats`, `get_drum_beats`, `getVolume`) и плагин `com.zengge.zengge_microphone` выполняют FFT/beat-detection на телефоне для стриминга цвета на контроллеры без микрофона (или при `source = 0x26`). В нашем приложении приоритет — **встроенный аппаратный микрофон контроллера** (`0x73` с `0x27`, `0xE1 0x05`, `0xEC 0x03`, `0xE0 0x10`).
+### Б. Потоковый анализ с микрофона телефона (вне основного контура)
+При выборе источника `0x26` телефон может анализировать звук локально и передавать цвет потоком по BLE на контроллеры без встроенного микрофона. В нашем приложении приоритет — **встроенный аппаратный микрофон контроллера** (`0x73` с `0x27`, `0xE1 0x05`, `0xEC 0x03`, `0xE0 0x10`).

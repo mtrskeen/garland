@@ -1,5 +1,5 @@
 // Package banlanx implements the byte-level BLE GATT codecs for Shenzhen Sperll
-// BanlanX controllers (SP5xxE / SP6xxE, official APK com.spled.scenex v3.3.8).
+// BanlanX controllers (SP5xxE / SP6xxE).
 package banlanx
 
 import (

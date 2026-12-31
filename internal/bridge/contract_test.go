@@ -3,10 +3,15 @@ package bridge_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -1313,5 +1318,285 @@ func TestV120RegressionsDimmedBrightnessRestoreAndAutoConnectCloseRace(t *testin
 		}()
 		e2.Close()
 		<-done
+	}
+}
+
+func TestV121WledApRoutingScenePackAndAppUpdater(t *testing.T) {
+	// --- 1. transport.IsLocalAddr classification ---
+	for _, local := range []string{"4.3.2.1:80", "192.168.4.1", "10.0.0.5:80", "172.16.1.2", "169.254.1.9", "wled.local:80", "[fe80::1]:80", "[fd00::1]:80"} {
+		if !transport.IsLocalAddr(local) {
+			t.Errorf("IsLocalAddr(%q) = false, want true", local)
+		}
+	}
+	for _, pub := range []string{"api.github.com:443", "mtrskeen.github.io:443", "8.8.8.8:443", "1.1.1.1", "172.32.0.1", ""} {
+		if transport.IsLocalAddr(pub) {
+			t.Errorf("IsLocalAddr(%q) = true, want false", pub)
+		}
+	}
+
+	// --- 2. Open custom WLED-AP passphrase & WLED_HOST_UNREACHABLE separation ---
+	dataDir := t.TempDir()
+	ble := transport.NewVirtualBLEAdapter()
+	slMAC := "02:00:57:00:00:99"
+	slDev := &transport.VirtualBLEDevice{
+		ScanEvent: transport.BLEScanEvent{
+			MAC:        slMAC,
+			Name:       "SL-Sym",
+			RSSI:       -60,
+			ScanRecord: []byte{0x02, 0x01, 0x06, 0x06, 0xFF, 0x15, 0x35, 0x01, 0x02, 0x03},
+		},
+		MTU: 64,
+		Services: []model.GattService{{
+			UUID: slproto.ServiceUUID,
+			Chars: []model.GattChar{
+				{UUID: slproto.WriteCharUUID, Props: []string{"W", "WNR"}},
+				{UUID: slproto.NotifyCharUUID, Props: []string{"N"}},
+			},
+		}},
+	}
+	ble.AddDevice(slDev)
+
+	var seenApSSID, seenApPass string
+	var apFailProbe bool
+	netAd := transport.NewDefaultNetAdapter()
+	netAd.OnConnectAP = func(_ context.Context, ssid, pass string) (string, error) {
+		seenApSSID = ssid
+		seenApPass = pass
+		if apFailProbe {
+			// Return an unreachable local port so ProbeHost fails after Wi-Fi binds.
+			return "127.0.0.1:1", nil
+		}
+		return "4.3.2.1", nil
+	}
+
+	var (
+		evMu          sync.Mutex
+		catalogEvents int
+	)
+	eng, err := core.New(core.Options{
+		DataDir:          dataDir,
+		BLE:              ble,
+		Net:              netAd,
+		MinWriteInterval: 5 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("core.New: %v", err)
+	}
+	defer eng.Close()
+
+	disp := bridge.New(eng, func(raw string) {
+		if strings.Contains(raw, `"device.catalogLoaded"`) {
+			evMu.Lock()
+			catalogEvents++
+			evMu.Unlock()
+		}
+	})
+
+	// Custom AP SSID without password must NOT substitute default "wled1234", and when Wi-Fi
+	// binds but WLED /json does not answer, error MUST be WLED_HOST_UNREACHABLE with checked IPs.
+	apFailProbe = true
+	ok, _, berr := callRPC(t, disp, "wled.connectAp", map[string]any{"ssid": "Wled-bedroom", "passphrase": "", "add": true})
+	if ok || berr == nil || berr.Code != model.ErrWLEDHostUnreachable {
+		t.Fatalf("expected WLED_HOST_UNREACHABLE when AP joins but /json fails, got ok=%v err=%+v", ok, berr)
+	}
+	if seenApSSID != "Wled-bedroom" || seenApPass != "" {
+		t.Fatalf("open custom AP must keep empty passphrase, got ssid=%q pass=%q", seenApSSID, seenApPass)
+	}
+	if !strings.Contains(berr.Message, "checked") {
+		t.Fatalf("WLED_HOST_UNREACHABLE message should list checked IPs, got %q", berr.Message)
+	}
+
+	// Default "WLED-AP" with empty passphrase MUST still fall back to "wled1234".
+	_, _, _ = callRPC(t, disp, "wled.connectAp", map[string]any{"ssid": "WLED-AP", "passphrase": "", "add": true})
+	if seenApSSID != "WLED-AP" || seenApPass != "wled1234" {
+		t.Fatalf("default WLED-AP must fallback to wled1234, got ssid=%q pass=%q", seenApSSID, seenApPass)
+	}
+
+	// --- 3. Symphony profiles + Custom Palettes + Scene Pack HTTPS / JSON import / reset ---
+	mustRPC(t, disp, "discovery.startScan", map[string]any{"includeUnknown": false})
+	mustRPC(t, disp, "discovery.stopScan", nil)
+	devData := mustRPC(t, disp, "device.add", map[string]any{"address": slMAC})
+	scenes := devData["catalog"].(map[string]any)["scenes"].([]any)
+	var symProfiles int
+	for _, item := range scenes {
+		sc := item.(map[string]any)
+		if sc["name"] == "Симфония" {
+			symProfiles = len(sc["profiles"].([]any))
+		}
+	}
+	if symProfiles < 10 {
+		t.Fatalf("expected Star Lighting Symphony to have >=10 color profiles, got %d", symProfiles)
+	}
+
+	// Save a custom palette (3 HEX colors) -> must appear in Symphony profiles and drive soft animation.
+	cpRes := mustRPC(t, disp, "scenepack.savePalette", map[string]any{
+		"name":   "Неоновый вечер",
+		"colors": []string{"#FF4FD8", "#3FD0FF", "#6E5BFF"},
+	})
+	cp := cpRes["palette"].(map[string]any)
+	cpID := cp["id"].(string)
+	cpNativeID := int(cp["nativeId"].(float64))
+	if cpNativeID < model.CustomPaletteMinID || cpNativeID > model.CustomPaletteMaxID {
+		t.Fatalf("unexpected custom palette nativeId: %d", cpNativeID)
+	}
+
+	// Activating the custom palette nativeId must run soft animation & write RGB frames.
+	slDev.ClearWrites()
+	mustRPC(t, disp, "device.setScene", map[string]any{"deviceId": slMAC, "nativeId": cpNativeID})
+	time.Sleep(120 * time.Millisecond)
+	if len(slDev.Writes()) == 0 {
+		t.Fatal("expected custom palette soft scene to emit RGB frames")
+	}
+
+	// Reject non-HTTPS scene-pack URL and malformed JSON.
+	ok, _, berr = callRPC(t, disp, "scenepack.updateUrl", map[string]any{"url": "http://example.com/scene-pack.json"})
+	if ok || berr == nil || berr.Code != model.ErrInvalidParams {
+		t.Fatalf("expected INVALID_PARAMS for http:// scene pack URL, got ok=%v err=%+v", ok, berr)
+	}
+	ok, _, berr = callRPC(t, disp, "scenepack.import", map[string]any{"json": `{"schema":"bad/1","version":1}`})
+	if ok || berr == nil || berr.Code != model.ErrInvalidParams {
+		t.Fatalf("expected INVALID_PARAMS for invalid scene pack schema, got ok=%v err=%+v", ok, berr)
+	}
+
+	// HTTPS scene pack download via PublicHTTPClient (never HTTPClient(true)).
+	packPayload := `{
+		"schema": "garland.scenePack/1",
+		"version": 7,
+		"name": "Test HTTPS Pack",
+		"palettes": [{"id": "custom_test", "name": "Тест", "colors": ["#112233", "#445566"]}]
+	}`
+	packSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(packPayload))
+	}))
+	defer packSrv.Close()
+	netAd.PublicClient = packSrv.Client()
+
+	updPack := mustRPC(t, disp, "scenepack.updateUrl", map[string]any{"url": packSrv.URL + "/scene-pack.json"})
+	if int(updPack["version"].(float64)) != 7 || updPack["source"] != "local" {
+		t.Fatalf("unexpected updated scene pack info: %+v", updPack)
+	}
+	evMu.Lock()
+	ce := catalogEvents
+	evMu.Unlock()
+	if ce == 0 {
+		t.Fatal("expected device.catalogLoaded events after scene pack update")
+	}
+
+	// Reset reverts to built-in version 1 while keeping custom palettes.
+	resetRes := mustRPC(t, disp, "scenepack.reset", map[string]any{"keepCustom": true})
+	if resetRes["source"] != "builtin" || len(resetRes["customPalettes"].([]any)) != 1 {
+		t.Fatalf("reset should revert to builtin and keep custom palette, got %+v", resetRes)
+	}
+
+	// Delete custom palette.
+	delRes := mustRPC(t, disp, "scenepack.deletePalette", map[string]any{"id": cpID})
+	if len(delRes["customPalettes"].([]any)) != 0 {
+		t.Fatalf("expected 0 custom palettes after delete, got %+v", delRes["customPalettes"])
+	}
+
+	// --- 4. App Self-Update (GitHub Releases + SHA-256 verification + PackageInstaller) ---
+	if !core.IsNewerVersion("v1.3.0", "1.2.1") || core.IsNewerVersion("v1.2.1", "1.2.1") || core.IsNewerVersion("1.2.0", "1.2.1") {
+		t.Fatal("IsNewerVersion semver comparison failed")
+	}
+	if _, err := core.ValidateGitHubAssetURL("https://github.com/mtrskeen/garland/releases/download/v1.3.0/garland-release.apk"); err != nil {
+		t.Fatalf("expected github.com asset URL valid: %v", err)
+	}
+	if _, err := core.ValidateGitHubAssetURL("https://objects.githubusercontent.com/garland-release.apk"); err != nil {
+		t.Fatalf("expected githubusercontent.com asset URL valid: %v", err)
+	}
+	for _, badURL := range []string{"http://github.com/a.apk", "https://evil.example/a.apk", "https://github.com.evil.com/a.apk"} {
+		if _, err := core.ValidateGitHubAssetURL(badURL); err == nil {
+			t.Errorf("ValidateGitHubAssetURL(%q) must fail", badURL)
+		}
+	}
+
+	apkBytes := []byte("PK\x03\x04fake-signed-garland-apk-payload-for-sha256-test")
+	sum := sha256.Sum256(apkBytes)
+	goodSHA := hex.EncodeToString(sum[:])
+	serveBadSHA := false
+
+	relMux := http.NewServeMux()
+	relMux.HandleFunc("/releases/latest", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"tag_name": "v1.3.0",
+			"name":     "Garland v1.3.0",
+			"body":     "New effects and fixes",
+			"html_url": "https://github.com/mtrskeen/garland/releases/tag/v1.3.0",
+			"assets": []any{
+				map[string]any{
+					"name":                 "garland-release.apk",
+					"browser_download_url": "https://github.com/mtrskeen/garland/releases/download/v1.3.0/garland-release.apk",
+					"size":                 len(apkBytes),
+				},
+				map[string]any{
+					"name":                 "garland-release.apk.sha256",
+					"browser_download_url": "https://github.com/mtrskeen/garland/releases/download/v1.3.0/garland-release.apk.sha256",
+					"size":                 80,
+				},
+			},
+		})
+	})
+	relMux.HandleFunc("/mtrskeen/garland/releases/download/v1.3.0/garland-release.apk", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(apkBytes)
+	})
+	relMux.HandleFunc("/mtrskeen/garland/releases/download/v1.3.0/garland-release.apk.sha256", func(w http.ResponseWriter, r *http.Request) {
+		h := goodSHA
+		if serveBadSHA {
+			h = strings.Repeat("0", 64)
+		}
+		_, _ = fmt.Fprintf(w, "%s  garland-release.apk\n", h)
+	})
+	relSrv := httptest.NewTLSServer(relMux)
+	defer relSrv.Close()
+
+	// Route github.com TLS requests to relSrv via custom transport on PublicClient.
+	relURL, _ := url.Parse(relSrv.URL)
+	baseTr := relSrv.Client().Transport.(*http.Transport).Clone()
+	baseTr.TLSClientConfig.InsecureSkipVerify = true
+	baseTr.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, network, relURL.Host)
+	}
+	netAd.PublicClient = &http.Client{Transport: baseTr}
+
+	var installedPath string
+	var permRequired bool
+	netAd.OnInstallAPK = func(apkPath string) error {
+		installedPath = apkPath
+		if permRequired {
+			return errors.New("PENDING_PERMISSION:grant unknown sources")
+		}
+		return nil
+	}
+
+	chk := mustRPC(t, disp, "app.checkUpdate", map[string]any{"force": true, "repo": relSrv.URL + "/releases/latest"})
+	if chk["available"] != true || chk["latestVersion"] != "1.3.0" {
+		t.Fatalf("unexpected app.checkUpdate result: %+v", chk)
+	}
+
+	// Mismatched SHA-256 MUST fail before calling InstallAPK.
+	serveBadSHA = true
+	ok, _, berr = callRPC(t, disp, "app.installUpdate", map[string]any{})
+	if ok || berr == nil || !strings.Contains(berr.Message, "checksum") || installedPath != "" {
+		t.Fatalf("expected checksum mismatch error without InstallAPK call, ok=%v err=%+v installed=%q", ok, berr, installedPath)
+	}
+
+	// Matching SHA-256 with PENDING_PERMISSION returns status=permission_required.
+	serveBadSHA = false
+	permRequired = true
+	instPerm := mustRPC(t, disp, "app.installUpdate", map[string]any{})
+	if instPerm["status"] != "permission_required" || instPerm["verified"] != true {
+		t.Fatalf("expected permission_required status, got %+v", instPerm)
+	}
+
+	// Matching SHA-256 with permission granted returns status=installing and valid APK file.
+	permRequired = false
+	instOK := mustRPC(t, disp, "app.installUpdate", map[string]any{})
+	if instOK["status"] != "installing" || instOK["sha256"] != goodSHA || installedPath == "" {
+		t.Fatalf("expected installing status with matching sha256, got %+v path=%q", instOK, installedPath)
+	}
+	if gotBytes, rerr := os.ReadFile(installedPath); rerr != nil || !bytes.Equal(gotBytes, apkBytes) {
+		t.Fatalf("installed APK payload mismatch: err=%v len=%d", rerr, len(gotBytes))
 	}
 }

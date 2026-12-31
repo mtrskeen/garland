@@ -2,9 +2,9 @@
 title: "Протокол BLE GATT: Star Lighting (LenzeTech ST17Hxx)"
 ---
 
-# Протокол BLE GATT: Star Lighting (`com.lenzetech.rainbowglow`)
+# Протокол BLE GATT: Star Lighting (LenzeTech `ST17Hxx`)
 
-Спецификация извлечена статическим реверс-инжинирингом штатного APK `com.lenzetech.rainbowglow` (версия `1.0.6`, разработчик Shenzhen Lenze Technology Co., Ltd., контроллеры семейства `ST17Hxx`). Протокол языково-нейтрален и задаёт точный побайтовый контракт для реализации на любом языке ядра.
+Спецификация описывает протокол контроллеров семейства `ST17Hxx` (Shenzhen Lenze Technology Co., Ltd., линейка Star Lighting / fairy light). Протокол языково-нейтрален и задаёт точный побайтовый контракт для реализации ядра.
 
 ---
 
@@ -101,7 +101,7 @@ title: "Протокол BLE GATT: Star Lighting (LenzeTech ST17Hxx)"
 У всех сцен регулируются: **яркость** (`0x05`, `3..1000`), **скорость** (`0x08`, `0..100`) и **направление** (`0x07`, `0`=вперёд / `1`=назад). В штатном UI сцены сгруппированы по 6 отображаемым вкладкам (`tab_mode1..4, 6..7`; вкладка `tab_mode5` «Flow», индексы `63..75`, присутствует в коде и ресурсах, но скрыта в списке вкладок по умолчанию).
 
 ### Вкладка 1 — Basic (`tab_mode1`, активные индексы)
-| Индекс | Код (`0x06`) | Название в ресурсах APK |
+| Индекс | Код (`0x06`) | Название режима |
 |---:|---|---|
 | 1 | `00 01` | 7 colors gradient |
 | 2 | `00 02` | Symphony |
@@ -116,7 +116,7 @@ title: "Протокол BLE GATT: Star Lighting (LenzeTech ST17Hxx)"
 | 31 | `00 1F` | Yellow-cyan-purple color brushing |
 | 32 | `00 20` | Colorful brush closed-pull |
 
-*(Зарезервированные в ресурсах `strings.xml`, но пропущенные в Basic-пикере APK: `5` RGB jumps, `6` YBP jumps, `8` RGB strobe, `9` YPB strobe, `11..15` 2-color gradients, `16..22` horse racing, `23..25` chasing/follow-up, `28` YCP fluttering, `33..34` brush closed-pull.)*
+*(Зарезервированные коды контроллера вне базового каталога: `5` RGB jumps, `6` YBP jumps, `8` RGB strobe, `9` YPB strobe, `11..15` 2-color gradients, `16..22` horse racing, `23..25` chasing/follow-up, `28` YCP fluttering, `33..34` brush closed-pull.)*
 
 ### Вкладка 2 — Opening & Closing (`tab_mode2`, индексы `35..44`)
 | Индекс | Название | Индекс | Название |
@@ -172,7 +172,7 @@ title: "Протокол BLE GATT: Star Lighting (LenzeTech ST17Hxx)"
 | 87 | Yellow running | 92 | Blue-green-red running |
 | 88 | Cyan running | 93 | Purple-cyan-yellow running |
 
-*(Дополнительные индексы `94..117` присутствуют в `strings.xml` для расширенных прошивок: бегущие точки на цветном фоне; при передаче `index == 112` контроллеру уходит `113`, а при `index >= 113` — `index + 2`.)*
+*(Дополнительные индексы `94..117` зарезервированы в расширенных прошивках контроллеров: бегущие точки на цветном фоне; при передаче `index == 112` контроллеру уходит `113`, а при `index >= 113` — `index + 2`.)*
 
 ---
 

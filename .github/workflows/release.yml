@@ -1,0 +1,109 @@
+name: Release Garland APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.2.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    env:
+      EXPECTED_CERT_SHA256: '24b3bd680b6e6369b54e7b283e64e1f990d5b1a7e9b1e23f099e485916bdacad'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Run Go tests and public cleanliness checks
+        run: |
+          go vet ./...
+          CGO_ENABLED=0 go test -count=1 ./...
+          go test -count=1 -race ./...
+
+      - name: Install Android SDK / NDK components
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/android-sdk}}"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          mkdir -p "$SDK_ROOT"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;27.2.12479018"
+
+      - name: Build signed release APK
+        env:
+          GARLAND_SIGNING_KEY_PK8_B64: ${{ secrets.GARLAND_SIGNING_KEY_PK8_B64 }}
+          GARLAND_SIGNING_CERT_PEM_B64: ${{ secrets.GARLAND_SIGNING_CERT_PEM_B64 }}
+          GARLAND_KEYSTORE_P12_B64: ${{ secrets.GARLAND_KEYSTORE_P12_B64 }}
+          GARLAND_KEY_ALIAS: ${{ secrets.GARLAND_KEY_ALIAS }}
+          GARLAND_KEY_PASS: ${{ secrets.GARLAND_KEY_PASS }}
+        run: |
+          set -euo pipefail
+          SIGN_DIR="$(mktemp -d)"
+          trap 'rm -rf "$SIGN_DIR"' EXIT
+          mkdir -p build
+          if [ -n "${GARLAND_SIGNING_KEY_PK8_B64:-}" ] && [ -n "${GARLAND_SIGNING_CERT_PEM_B64:-}" ]; then
+            printf '%s' "$GARLAND_SIGNING_KEY_PK8_B64" | base64 -d > "$SIGN_DIR/signing.pk8"
+            printf '%s' "$GARLAND_SIGNING_CERT_PEM_B64" | base64 -d > "$SIGN_DIR/signing.pem"
+            chmod 600 "$SIGN_DIR/signing.pk8"
+            SIGNING_KEY_PK8="$SIGN_DIR/signing.pk8" \
+            SIGNING_CERT_PEM="$SIGN_DIR/signing.pem" \
+            EXPECTED_CERT_SHA256="$EXPECTED_CERT_SHA256" \
+            ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/27.2.12479018" \
+            OUT_APK="$PWD/build/garland-release.apk" \
+            bash scripts/build-apk.sh
+          elif [ -n "${GARLAND_KEYSTORE_P12_B64:-}" ] && [ -n "${GARLAND_KEY_PASS:-}" ]; then
+            printf '%s' "$GARLAND_KEYSTORE_P12_B64" | base64 -d > "$SIGN_DIR/release.p12"
+            chmod 600 "$SIGN_DIR/release.p12"
+            KEYSTORE_PATH="$SIGN_DIR/release.p12" \
+            KEY_ALIAS="${GARLAND_KEY_ALIAS:-garland}" \
+            KEY_PASS="$GARLAND_KEY_PASS" \
+            EXPECTED_CERT_SHA256="$EXPECTED_CERT_SHA256" \
+            ANDROID_NDK_HOME="$ANDROID_SDK_ROOT/ndk/27.2.12479018" \
+            OUT_APK="$PWD/build/garland-release.apk" \
+            bash scripts/build-apk.sh
+          else
+            echo "Missing signing secrets (GARLAND_SIGNING_KEY_PK8_B64+GARLAND_SIGNING_CERT_PEM_B64 or GARLAND_KEYSTORE_P12_B64+GARLAND_KEY_PASS)" >&2
+            exit 1
+          fi
+          (cd build && sha256sum garland-release.apk > garland-release.apk.sha256)
+          cat build/garland-release.apk.sha256
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" \
+              build/garland-release.apk \
+              build/garland-release.apk.sha256 \
+              --clobber
+          else
+            gh release create "$TAG_NAME" \
+              build/garland-release.apk \
+              build/garland-release.apk.sha256 \
+              --title "Garland $TAG_NAME" \
+              --generate-notes
+          fi

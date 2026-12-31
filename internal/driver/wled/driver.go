@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"sort"
 	"strconv"
@@ -116,7 +117,9 @@ func ProbeHost(ctx context.Context, client *http.Client, host string, isAP bool)
 		if cand == "" {
 			continue
 		}
-		res, err := probeSingle(ctx, client, cand)
+		candCtx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+		res, err := probeSingle(candCtx, client, cand)
+		cancel()
 		if err == nil {
 			return res, nil
 		}
@@ -125,7 +128,7 @@ func ProbeHost(ctx context.Context, client *http.Client, host string, isAP bool)
 	if lastErr == nil {
 		return nil, model.NewError(model.ErrWLEDHostUnreachable, "empty WLED host")
 	}
-	return nil, model.NewError(model.ErrWLEDHostUnreachable, lastErr.Error())
+	return nil, model.NewError(model.ErrWLEDHostUnreachable, fmt.Sprintf("checked %s: %v", strings.Join(candidates, ", "), lastErr))
 }
 
 func probeSingle(ctx context.Context, client *http.Client, host string) (*ProbeResult, error) {
@@ -221,16 +224,19 @@ func (d *Driver) Connect(ctx context.Context) error {
 	if isAP {
 		d.mu.Lock()
 		ssid := DefaultAPSSID
-		pass := DefaultAPPass
+		pass := ""
+		hasSavedConn := false
 		if d.dev.Config.WledConn != nil {
+			hasSavedConn = true
 			if d.dev.Config.WledConn.ApSsid != "" {
 				ssid = d.dev.Config.WledConn.ApSsid
 			}
-			if d.dev.Config.WledConn.ApPassphrase != "" {
-				pass = d.dev.Config.WledConn.ApPassphrase
-			}
+			pass = d.dev.Config.WledConn.ApPassphrase
 		} else if d.dev.State.TransportMeta != nil && d.dev.State.TransportMeta.ApSsid != "" {
 			ssid = d.dev.State.TransportMeta.ApSsid
+		}
+		if pass == "" && !hasSavedConn && strings.EqualFold(ssid, DefaultAPSSID) {
+			pass = DefaultAPPass
 		}
 		apJoined := d.dev.State.TransportMeta != nil && d.dev.State.TransportMeta.ApJoined
 		d.mu.Unlock()
@@ -343,10 +349,14 @@ func (d *Driver) startWSLoop() {
 			if ctx.Err() != nil {
 				return
 			}
-			base, _ := d.endpoint()
+			base, isAP := d.endpoint()
 			wsURL := wsURLFromHTTP(base)
+			var dialFn func(ctx context.Context, network, addr string) (net.Conn, error)
+			if d.net != nil {
+				dialFn = d.net.DialContext(isAP)
+			}
 			dialCtx, dialCancel := context.WithTimeout(ctx, 4*time.Second)
-			conn, err := dialWS(dialCtx, wsURL, nil)
+			conn, err := dialWS(dialCtx, wsURL, dialFn)
 			dialCancel()
 			if err != nil {
 				d.setWSLive(false)

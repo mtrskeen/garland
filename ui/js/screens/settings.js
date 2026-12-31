@@ -264,12 +264,123 @@
       (B.hasNative() ? '<div class="mt-4"><button class="btn primary big block" data-act="exitDemo">' + t('demo.exit') + '</button></div>' : '');
   }
 
+  function cpDotsHtml(cols) {
+    return '<span class="cp-dots">' + U.safeColors(cols).map(function (c) {
+      return '<i style="background:' + esc(c) + '"></i>';
+    }).join('') + '</span>';
+  }
+
+  function appSheet(sh) {
+    var pack = S.s.scenePack || { version: 1, source: 'builtin', paletteCount: 0, url: '', customPalettes: [] };
+    var upd = S.s.appUpdate;
+    var curVer = (upd && upd.currentVersion) || S.s.appVersion || '1.2.1';
+    var html = head(t('app.sheetTitle'), t('app.sheetSub'));
+
+    /* 1. Custom color palettes (2..6 HEX stops) */
+    var customs = pack.customPalettes || [];
+    html += '<div class="sheet-section"><div class="section-h"><h3>' + t('pack.customTitle') + '</h3>' +
+      (!sh.editingCp ? '<button class="text-btn" data-act="newCustomPalette">' + icon('plus', 's') + t('pack.addPalette') + '</button>' : '') +
+      '</div>';
+    if (customs.length) {
+      html += '<div class="list">' + customs.map(function (cp) {
+        return '<div class="row"><div class="row-l"><b>' + esc(cp.name) + '</b><span>' + cpDotsHtml(cp.colors) + '</span></div>' +
+          '<div style="display:flex;gap:4px">' +
+          '<button class="ibtn" data-act="editCustomPalette" data-arg="' + esc(cp.id) + '" aria-label="' + t('common.save') + '">' + icon('tune', 's') + '</button>' +
+          '<button class="ibtn" data-act="deleteCustomPalette" data-arg="' + esc(cp.id) + '" aria-label="' + t('common.close') + '">' + icon('trash', 's') + '</button>' +
+          '</div></div>';
+      }).join('') + '</div>';
+    } else if (!sh.editingCp) {
+      html += '<p class="hint" style="margin:0">' + t('pack.customEmpty') + '</p>';
+    }
+    if (sh.editingCp) {
+      var ed = sh.editingCp;
+      var cpName = draftVal('cpName', ed.name || '');
+      html += '<div class="card form-card mt-2">' +
+        '<div class="field" style="margin-top:0"><label for="cpName">' + t('pack.nameLabel') + '</label>' +
+        '<input id="cpName" class="input" data-input="sheetDraft" maxlength="40" autocomplete="off" placeholder="' + t('pack.namePlaceholder') + '" value="' + esc(cpName) + '"></div>' +
+        '<div class="field"><span class="flabel">' + t('pack.colors') + '</span><div class="cp-edit-colors">' +
+        ed.colors.map(function (hex, idx) {
+          return '<span class="cp-slot"><input type="color" data-change="cpColor" data-idx="' + idx + '" value="' + esc(U.safeColor(hex, '#ff6b4a')) + '">' +
+            (ed.colors.length > 2 ? '<button class="ibtn" data-act="cpRemoveColor" data-arg="' + idx + '" aria-label="' + t('pack.removeColor') + '">' + icon('close', 's') + '</button>' : '') +
+            '</span>';
+        }).join('') +
+        (ed.colors.length < 6 ? '<button class="btn ghost sm" data-act="cpAddColor">' + icon('plus', 's') + t('pack.addColor') + '</button>' : '') +
+        '</div></div>' +
+        '<div class="actions mt-3">' +
+        '<button class="btn primary" data-act="saveCustomPalette"' + (sh.packBusy ? ' disabled' : '') + '>' + t('pack.savePalette') + '</button>' +
+        '<button class="btn ghost" data-act="cancelCustomPalette">' + t('common.close') + '</button>' +
+        '</div></div>';
+    }
+    html += '</div>';
+
+    /* 2. Declarative scene-pack.json (HTTPS update + JSON import/export + reset) */
+    var srcLabel = pack.source === 'local' ? t('pack.sourceLocal') : t('pack.sourceBuiltin');
+    var urlVal = draftVal('packUrl', pack.url || pack.defaultUrl || '');
+    html += '<div class="sheet-section"><h3>' + t('pack.title') + '</h3>' +
+      '<p class="hint" style="margin:0 0 8px">' + esc(t('pack.meta', { ver: pack.version || 1, source: srcLabel, count: pack.paletteCount || 0 })) + '</p>' +
+      '<div class="field" style="margin-top:0"><label for="packUrl">' + t('pack.urlLabel') + '</label>' +
+      '<input id="packUrl" class="input" data-input="sheetDraft" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + t('pack.urlPlaceholder') + '" value="' + esc(urlVal) + '"></div>' +
+      '<div class="actions mt-2" style="flex-wrap:wrap;gap:6px">' +
+      '<button class="btn primary" data-act="updatePackUrl"' + (sh.packBusy ? ' disabled' : '') + '>' + icon('refresh', 's') + (sh.packBusy ? t('pack.updating') : t('pack.updateBtn')) + '</button>' +
+      '<button class="btn ghost" data-act="exportPackJson">' + icon('share', 's') + t('pack.exportBtn') + '</button>' +
+      '<button class="btn ghost" data-act="togglePackImport">' + icon('copy', 's') + t('pack.importBtn') + '</button>' +
+      (pack.source === 'local' ? '<button class="btn ghost" data-act="resetPack">' + t('pack.resetBtn') + '</button>' : '') +
+      '</div>';
+    if (sh.showImport) {
+      html += '<div class="card form-card mt-2">' +
+        '<textarea id="packJsonInput" class="input pack-ta" data-input="sheetDraft" spellcheck="false" placeholder="' + t('pack.importPlaceholder') + '">' + esc(draftVal('packJsonInput', '')) + '</textarea>' +
+        '<div class="actions mt-2"><button class="btn primary" data-act="applyPackImport"' + (sh.packBusy ? ' disabled' : '') + '>' + t('pack.importApply') + '</button></div></div>';
+    }
+    html += '</div>';
+
+    /* 3. App self-update via GitHub Releases + PackageInstaller */
+    var repoVal = draftVal('releaseRepo', (upd && upd.repo) || 'mtrskeen/garland');
+    html += '<div class="sheet-section"><h3>' + t('upd.title') + '</h3><div class="list">' +
+      row(t('upd.current', { ver: curVer }), upd && upd.available
+        ? '<span style="color:var(--accent)">' + esc(t('upd.available', { ver: upd.latestVersion })) + '</span>'
+        : esc(upd && !upd.silentError ? t('upd.noUpdates') : 'Garland')) +
+      '</div>';
+    if (upd && upd.available && upd.notes) {
+      html += '<pre class="upd-notes">' + esc(upd.notes) + '</pre>';
+    }
+    html += '<div class="field"><label for="releaseRepo">' + t('upd.repoLabel') + '</label>' +
+      '<input id="releaseRepo" class="input" data-input="sheetDraft" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(repoVal) + '"></div>' +
+      '<div class="actions mt-2" style="flex-wrap:wrap;gap:6px">';
+    if (upd && upd.available) {
+      html += '<button class="btn primary" data-act="installAppUpdate"' + (sh.installBusy ? ' disabled' : '') + '>' +
+        (sh.installBusy ? t('upd.installing') : esc(t('upd.installBtn', { ver: upd.latestVersion }))) + '</button>';
+    }
+    html += '<button class="btn ' + (upd && upd.available ? 'ghost' : 'primary') + '" data-act="checkAppUpdate"' + (sh.updBusy ? ' disabled' : '') + '>' +
+      icon('refresh', 's') + (sh.updBusy ? t('upd.checking') : t('upd.checkBtn')) + '</button></div></div>';
+
+    return html;
+  }
+
+  function openAppSheet(focusSection) {
+    var sh = {
+      kind: 'app',
+      focus: focusSection || '',
+      editingCp: focusSection === 'palette' ? { id: '', name: '', colors: ['#ff6b4a', '#8f7cf6', '#3fd0d4'] } : null,
+      showImport: false,
+      packBusy: false,
+      updBusy: false,
+      installBusy: false
+    };
+    S.s.sheet = sh;
+    S.notify();
+    B.call('scenepack.get', { share: false }).then(function (info) {
+      S.s.scenePack = info;
+      S.notify();
+    }).catch(function () {});
+  }
+
   function render(s) {
     var sh = s.sheet;
     if (!sh) return '';
     if (sh.kind === 'device') return s.devices[sh.id] ? deviceSheet(s.devices[sh.id]) : '';
     if (sh.kind === 'group') return groupSheet(sh.id);
     if (sh.kind === 'profile') return profileSheet(sh);
+    if (sh.kind === 'app') return appSheet(sh);
     if (sh.kind === 'demo') return s.simulator && G.sim ? demoSheet() : '';
     return '';
   }
@@ -431,7 +542,149 @@
     demoLan: function () { demo('lan', G.sim.scenario().lan === 'on' ? 'off' : 'on'); },
     demoBusy: function () { demo('busyBanlanx', !G.sim.scenario().busyBanlanx); },
     demoEmpty: function () { demo('empty', !G.sim.scenario().empty); },
-    exitDemo: function () { G.app.exitDemo(); }
+    exitDemo: function () { G.app.exitDemo(); },
+
+    /* Scene pack & custom palettes */
+    newCustomPalette: function () {
+      var sh = S.s.sheet;
+      if (!sh) return;
+      clearDraft('cpName');
+      sh.editingCp = { id: '', name: '', colors: ['#ff6b4a', '#8f7cf6', '#3fd0d4'] };
+      S.notify();
+    },
+    editCustomPalette: function (id) {
+      var sh = S.s.sheet, pack = S.s.scenePack;
+      if (!sh || !pack) return;
+      var found = (pack.customPalettes || []).filter(function (c) { return c.id === id; })[0];
+      if (!found) return;
+      clearDraft('cpName');
+      sh.editingCp = { id: found.id, name: found.name, colors: found.colors.slice() };
+      S.notify();
+    },
+    cancelCustomPalette: function () {
+      if (!S.s.sheet) return;
+      S.s.sheet.editingCp = null;
+      clearDraft('cpName');
+      S.notify();
+    },
+    cpAddColor: function () {
+      var ed = S.s.sheet && S.s.sheet.editingCp;
+      if (!ed || ed.colors.length >= 6) return;
+      var extras = ['#ffd36b', '#5fd068', '#ff6fae', '#4d8bff'];
+      ed.colors.push(extras[ed.colors.length % extras.length]);
+      S.notify();
+    },
+    cpRemoveColor: function (idx) {
+      var ed = S.s.sheet && S.s.sheet.editingCp;
+      if (!ed || ed.colors.length <= 2) return;
+      ed.colors.splice(+idx, 1);
+      S.notify();
+    },
+    saveCustomPalette: function () {
+      var sh = S.s.sheet, ed = sh && sh.editingCp;
+      if (!sh || !ed) return;
+      var el = document.getElementById('cpName');
+      var name = String((el ? el.value : draftVal('cpName', ed.name)) || '').trim();
+      if (!name) { UI.toast(t('pack.namePlaceholder')); return; }
+      sh.packBusy = true; S.notify();
+      B.call('scenepack.savePalette', { id: ed.id || undefined, name: name, colors: ed.colors }).then(function (res) {
+        S.s.scenePack = res;
+        sh.packBusy = false;
+        sh.editingCp = null;
+        clearDraft('cpName');
+        UI.toast(t('pack.saved', { name: name }));
+        S.notify();
+      }).catch(function (e) { sh.packBusy = false; S.notify(); fail(e); });
+    },
+    deleteCustomPalette: function (id) {
+      B.call('scenepack.deletePalette', { id: id }).then(function (res) {
+        S.s.scenePack = res;
+        UI.toast(t('pack.deleted'));
+        S.notify();
+      }).catch(fail);
+    },
+    updatePackUrl: function () {
+      var sh = S.s.sheet;
+      if (!sh) return;
+      var el = document.getElementById('packUrl');
+      var u = String((el ? el.value : draftVal('packUrl', '')) || '').trim();
+      sh.packBusy = true; S.notify();
+      B.call('scenepack.updateUrl', { url: u }).then(function (res) {
+        S.s.scenePack = res;
+        sh.packBusy = false;
+        clearDraft('packUrl');
+        UI.toast(t('pack.imported', { ver: res.version || 1 }));
+        S.notify();
+      }).catch(function (e) { sh.packBusy = false; S.notify(); fail(e); });
+    },
+    exportPackJson: function () {
+      B.call('scenepack.get', { share: true }).then(function (res) {
+        S.s.scenePack = res;
+        if (res && res.json) {
+          if (window.GarlandNative && typeof window.GarlandNative.copyText === 'function') {
+            window.GarlandNative.copyText(res.json);
+          } else if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(res.json).catch(function () {});
+          }
+        }
+        UI.toast(t('pack.exported'));
+      }).catch(fail);
+    },
+    togglePackImport: function () {
+      if (!S.s.sheet) return;
+      S.s.sheet.showImport = !S.s.sheet.showImport;
+      S.notify();
+    },
+    applyPackImport: function () {
+      var sh = S.s.sheet;
+      if (!sh) return;
+      var el = document.getElementById('packJsonInput');
+      var raw = String((el ? el.value : draftVal('packJsonInput', '')) || '').trim();
+      if (!raw) { UI.toast(t('pack.importEmpty')); return; }
+      sh.packBusy = true; S.notify();
+      B.call('scenepack.import', { json: raw }).then(function (res) {
+        S.s.scenePack = res;
+        sh.packBusy = false;
+        sh.showImport = false;
+        clearDraft('packJsonInput');
+        UI.toast(t('pack.imported', { ver: res.version || 1 }));
+        S.notify();
+      }).catch(function (e) { sh.packBusy = false; S.notify(); fail(e); });
+    },
+    resetPack: function () {
+      B.call('scenepack.reset', { keepCustom: true }).then(function (res) {
+        S.s.scenePack = res;
+        UI.toast(t('pack.resetDone'));
+        S.notify();
+      }).catch(fail);
+    },
+
+    /* App self-update */
+    checkAppUpdate: function () {
+      var sh = S.s.sheet;
+      if (!sh) return;
+      var el = document.getElementById('releaseRepo');
+      var repo = String((el ? el.value : draftVal('releaseRepo', '')) || '').trim();
+      sh.updBusy = true; S.notify();
+      B.call('app.checkUpdate', { force: true, repo: repo || undefined }).then(function (info) {
+        S.s.appUpdate = info;
+        S.s.updateBannerDismissed = false;
+        sh.updBusy = false;
+        clearDraft('releaseRepo');
+        UI.toast(info && info.available ? t('upd.available', { ver: info.latestVersion }) : t('upd.noUpdates'));
+        S.notify();
+      }).catch(function (e) { sh.updBusy = false; S.notify(); fail(e); });
+    },
+    installAppUpdate: function () {
+      var sh = S.s.sheet, upd = S.s.appUpdate;
+      if (!sh || !upd || !upd.available) return;
+      sh.installBusy = true; S.notify();
+      B.call('app.installUpdate', { apkUrl: upd.apkUrl, sha256Url: upd.sha256Url }).then(function (res) {
+        sh.installBusy = false;
+        UI.toast(res && res.status === 'permission_required' ? t('upd.permToast') : t('upd.started'));
+        S.notify();
+      }).catch(function (e) { sh.installBusy = false; S.notify(); fail(e); });
+    }
   };
 
   UI.onSlider('bootBri', function (id, v, commit) {
@@ -468,8 +721,14 @@
       setConfig({ wledConn: c });
     } else if (kind === 'lanHost') {
       var c2 = wledConn(); if (!v || v === c2.host) return; c2.host = v; setConfig({ wledConn: c2 });
+    } else if (kind === 'cpColor') {
+      var ed = S.s.sheet && S.s.sheet.editingCp;
+      var idx = +el.getAttribute('data-idx');
+      if (ed && idx >= 0 && idx < ed.colors.length) {
+        ed.colors[idx] = el.value;
+      }
     }
   }
 
-  G.screens.sheet = { render: render, actions: actions, change: change };
+  G.screens.sheet = { render: render, actions: actions, change: change, openAppSheet: openAppSheet };
 })(window.G = window.G || {});

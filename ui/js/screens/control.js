@@ -119,7 +119,9 @@
   function paramsCard(d, sc) {
     var caps = d.caps, st = d.state, s = st.scene, rows = '';
     if (sc && sc.profiles && sc.profiles.length > 1) {
-      rows += '<div class="flabel" style="margin:2px 0 8px">' + t('ctl.colorProfile') + '</div>' +
+      rows += '<div style="display:flex;align-items:center;justify-content:space-between;margin:2px 0 8px">' +
+        '<span class="flabel" style="margin:0">' + t('ctl.colorProfile') + '</span>' +
+        '<button class="text-btn" data-act="openPaletteEditor">' + t('pack.addPaletteShort') + '</button></div>' +
         chipRow(sc.profiles.map(function (p) {
           var cols = U.safeColors(p.palette);
           var sw = cols.length > 1 ? 'conic-gradient(' + cols.concat([cols[0]]).join(',') + ')' : cols[0];
@@ -494,7 +496,8 @@
       delete S.s.partial[gid]; S.notify();
       failed.forEach(function (f) { B.call('device.connect', { deviceId: f.deviceId }).catch(fail); });
     },
-    dismissFailed: function () { delete S.s.partial[groupId()]; S.notify(); }
+    dismissFailed: function () { delete S.s.partial[groupId()]; S.notify(); },
+    openPaletteEditor: function () { G.screens.sheet.openAppSheet('palette'); }
   };
 
   /* ---------- live controls (no re-render while dragging) ---------- */

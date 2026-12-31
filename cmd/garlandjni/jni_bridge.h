@@ -32,6 +32,11 @@ char* garland_java_net_connect_ap(const char* ssid, const char* pass);
 void  garland_java_net_disconnect_ap(void);
 char* garland_java_net_open_settings(const char* url);
 char* garland_java_net_share_text(const char* title, const char* text);
+char* garland_java_net_install_apk(const char* apkPath);
+int64_t garland_java_net_target_wifi_handle(int preferAp);
+int64_t garland_java_net_internet_handle(void);
+int   garland_bind_sock_network(int fd, int64_t netHandle);
+char* garland_resolve_host_for_network(const char* host, int64_t netHandle);
 char* garland_java_audio_start(void);
 void  garland_java_audio_stop(void);
 

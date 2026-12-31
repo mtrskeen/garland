@@ -1,0 +1,36 @@
+{
+  "schema": "garland.scenePack/1",
+  "version": 2,
+  "name": "Garland Community Scene Pack (Example)",
+  "updatedAt": "2026-12-30T12:00:00Z",
+  "sceneDefaults": {
+    "speedPct": 52,
+    "intensityPct": 55,
+    "directionForward": true,
+    "lengthPct": 40,
+    "loop": true
+  },
+  "palettes": [
+    {
+      "id": "sym_sunset",
+      "name": "Закат (мягкая)",
+      "nameEn": "Soft Sunset",
+      "colors": ["#ff6b4a", "#ff8fb1", "#9b6bff", "#ffb86c"]
+    },
+    {
+      "id": "winter_pine",
+      "name": "Зимняя хвоя",
+      "nameEn": "Winter Pine",
+      "colors": ["#2e9f6e", "#9ce8d2", "#ffd27a", "#ffffff"]
+    }
+  ],
+  "softScenes": [
+    {
+      "nativeId": 914,
+      "name": "Зимняя хвоя",
+      "nameEn": "Winter Pine",
+      "stops": ["#2e9f6e", "#9ce8d2", "#ffd27a", "#ffffff"]
+    }
+  ],
+  "phoneMicPastelStops": ["#ffb084", "#ff8eba", "#b49eff", "#84eece", "#8accff", "#ffd288"]
+}

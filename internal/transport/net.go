@@ -2,7 +2,9 @@ package transport
 
 import (
 	"context"
+	"net"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -22,8 +24,53 @@ type NetAdapter interface {
 	ConnectAP(ctx context.Context, ssid, passphrase string) (apIP string, err error)
 	DisconnectAP(ctx context.Context) error
 	HTTPClient(isAP bool) *http.Client
+	PublicHTTPClient() *http.Client
+	DialContext(isAP bool) func(ctx context.Context, network, addr string) (net.Conn, error)
 	OpenNativeSettings(url string) error
 	ShareText(title, text string) error
+	InstallAPK(apkPath string) error
+}
+
+// IsLocalAddr reports whether addr (host or host:port) targets a local network
+// controller (RFC1918, link-local, unique-local IPv6, WLED-AP 4.3.2.1, or .local).
+func IsLocalAddr(addr string) bool {
+	host := strings.TrimSpace(addr)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.Trim(host, "[]"), ".")
+	if host == "" {
+		return false
+	}
+	if strings.HasSuffix(strings.ToLower(host), ".local") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		if ip4[0] == 4 && ip4[1] == 3 && ip4[2] == 2 && ip4[3] == 1 {
+			return true
+		}
+		if ip4[0] == 10 {
+			return true
+		}
+		if ip4[0] == 172 && ip4[1] >= 16 && ip4[1] <= 31 {
+			return true
+		}
+		if ip4[0] == 192 && ip4[1] == 168 {
+			return true
+		}
+		if ip4[0] == 169 && ip4[1] == 254 {
+			return true
+		}
+		return false
+	}
+	if ip.IsLinkLocalUnicast() {
+		return true
+	}
+	return len(ip) == net.IPv6len && (ip[0]&0xFE) == 0xFC
 }
 
 // DefaultNetAdapter provides a lightweight Go-only NetAdapter suitable for tests
@@ -34,12 +81,15 @@ type DefaultNetAdapter struct {
 	ApSsid         string
 	Client         *http.Client
 	APClient       *http.Client
+	PublicClient   *http.Client
+	OnDial         func(isAP bool, ctx context.Context, network, addr string) (net.Conn, error)
 	OnConnectAP    func(ctx context.Context, ssid, passphrase string) (string, error)
 	OnDisconnectAP func(ctx context.Context) error
 	OnStartMDNS    func(ctx context.Context, onFound func(MDNSEvent)) error
 	OnStopMDNS     func() error
 	OnOpenSettings func(url string) error
 	OnShareText    func(title, text string) error
+	OnInstallAPK   func(apkPath string) error
 }
 
 func NewDefaultNetAdapter() *DefaultNetAdapter {
@@ -101,6 +151,23 @@ func (n *DefaultNetAdapter) HTTPClient(isAP bool) *http.Client {
 	return &http.Client{Timeout: 5 * time.Second}
 }
 
+func (n *DefaultNetAdapter) PublicHTTPClient() *http.Client {
+	if n.PublicClient != nil {
+		return n.PublicClient
+	}
+	return &http.Client{Timeout: 10 * time.Second}
+}
+
+func (n *DefaultNetAdapter) DialContext(isAP bool) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	if n.OnDial != nil {
+		return func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return n.OnDial(isAP, ctx, network, addr)
+		}
+	}
+	d := &net.Dialer{Timeout: 4 * time.Second}
+	return d.DialContext
+}
+
 func (n *DefaultNetAdapter) OpenNativeSettings(url string) error {
 	if n.OnOpenSettings != nil {
 		return n.OnOpenSettings(url)
@@ -111,6 +178,13 @@ func (n *DefaultNetAdapter) OpenNativeSettings(url string) error {
 func (n *DefaultNetAdapter) ShareText(title, text string) error {
 	if n.OnShareText != nil {
 		return n.OnShareText(title, text)
+	}
+	return nil
+}
+
+func (n *DefaultNetAdapter) InstallAPK(apkPath string) error {
+	if n.OnInstallAPK != nil {
+		return n.OnInstallAPK(apkPath)
 	}
 	return nil
 }

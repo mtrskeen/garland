@@ -3,7 +3,7 @@
 package main
 
 /*
-#cgo LDFLAGS: -llog
+#cgo LDFLAGS: -llog -landroid
 #include <stdlib.h>
 #include <string.h>
 #include "jni_bridge.h"
@@ -14,9 +14,11 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -244,14 +246,81 @@ func (a *androidBLE) deliverNotify(mac, charUUID string, data []byte) {
 // --- Android NetAdapter implementation backed by Java WledNetBridge ---
 
 type androidNet struct {
-	mu     sync.Mutex
-	onMDNS func(transport.MDNSEvent)
-	client *http.Client
+	mu           sync.Mutex
+	onMDNS       func(transport.MDNSEvent)
+	lanTransport *http.Transport
+	apTransport  *http.Transport
+	pubTransport *http.Transport
+	lanClient    *http.Client
+	apClient     *http.Client
+	publicClient *http.Client
 }
 
 func newAndroidNet() *androidNet {
-	return &androidNet{
-		client: &http.Client{Timeout: 6 * time.Second},
+	n := &androidNet{}
+	n.lanTransport = &http.Transport{
+		DialContext:           n.makeDialContext(false, false),
+		MaxIdleConns:          16,
+		IdleConnTimeout:       30 * time.Second,
+		ResponseHeaderTimeout: 6 * time.Second,
+	}
+	n.apTransport = &http.Transport{
+		DialContext:           n.makeDialContext(true, false),
+		MaxIdleConns:          8,
+		IdleConnTimeout:       15 * time.Second,
+		ResponseHeaderTimeout: 6 * time.Second,
+	}
+	n.pubTransport = &http.Transport{
+		DialContext:           n.makeDialContext(false, true),
+		MaxIdleConns:          8,
+		IdleConnTimeout:       30 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 15 * time.Second,
+	}
+	n.lanClient = &http.Client{Transport: n.lanTransport, Timeout: 6 * time.Second}
+	n.apClient = &http.Client{Transport: n.apTransport, Timeout: 6 * time.Second}
+	n.publicClient = &http.Client{Transport: n.pubTransport, Timeout: 15 * time.Second}
+	return n
+}
+
+func (n *androidNet) makeDialContext(isAP bool, isPublic bool) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		var handle int64
+		if isPublic {
+			handle = int64(C.garland_java_net_internet_handle())
+		} else if isAP || transport.IsLocalAddr(addr) {
+			prefer := C.int(0)
+			if isAP {
+				prefer = 1
+			}
+			handle = int64(C.garland_java_net_target_wifi_handle(prefer))
+		}
+
+		dialAddr := addr
+		if handle > 0 {
+			if host, port, err := net.SplitHostPort(addr); err == nil && net.ParseIP(host) == nil {
+				chost := C.CString(host)
+				resolved := takeCString(C.garland_resolve_host_for_network(chost, C.int64_t(handle)))
+				C.free(unsafe.Pointer(chost))
+				if resolved != "" {
+					dialAddr = net.JoinHostPort(resolved, port)
+				}
+			}
+		}
+
+		d := &net.Dialer{
+			Timeout:   4 * time.Second,
+			KeepAlive: 20 * time.Second,
+		}
+		if handle > 0 {
+			boundHandle := handle
+			d.Control = func(_ string, _ string, c syscall.RawConn) error {
+				return c.Control(func(fd uintptr) {
+					_ = C.garland_bind_sock_network(C.int(fd), C.int64_t(boundHandle))
+				})
+			}
+		}
+		return d.DialContext(ctx, network, dialAddr)
 	}
 }
 
@@ -306,6 +375,8 @@ func (n *androidNet) ConnectAP(ctx context.Context, ssid, passphrase string) (st
 		if res == "" {
 			res = "4.3.2.1"
 		}
+		n.apTransport.CloseIdleConnections()
+		n.lanTransport.CloseIdleConnections()
 		ch <- apRes{ip: res}
 	}()
 	select {
@@ -313,17 +384,30 @@ func (n *androidNet) ConnectAP(ctx context.Context, ssid, passphrase string) (st
 		return r.ip, r.err
 	case <-ctx.Done():
 		C.garland_java_net_disconnect_ap()
+		n.apTransport.CloseIdleConnections()
 		return "", model.NewError(model.ErrWLEDAPConnectFailed, ctx.Err().Error())
 	}
 }
 
 func (n *androidNet) DisconnectAP(_ context.Context) error {
 	C.garland_java_net_disconnect_ap()
+	n.apTransport.CloseIdleConnections()
 	return nil
 }
 
-func (n *androidNet) HTTPClient(_ bool) *http.Client {
-	return n.client
+func (n *androidNet) HTTPClient(isAP bool) *http.Client {
+	if isAP {
+		return n.apClient
+	}
+	return n.lanClient
+}
+
+func (n *androidNet) PublicHTTPClient() *http.Client {
+	return n.publicClient
+}
+
+func (n *androidNet) DialContext(isAP bool) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return n.makeDialContext(isAP, false)
 }
 
 func (n *androidNet) OpenNativeSettings(url string) error {
@@ -339,6 +423,13 @@ func (n *androidNet) ShareText(title, text string) error {
 	defer C.free(unsafe.Pointer(ct))
 	defer C.free(unsafe.Pointer(cx))
 	res := takeCString(C.garland_java_net_share_text(ct, cx))
+	return parseJavaError(res, model.ErrGATTWriteFailed)
+}
+
+func (n *androidNet) InstallAPK(apkPath string) error {
+	cp := C.CString(apkPath)
+	defer C.free(unsafe.Pointer(cp))
+	res := takeCString(C.garland_java_net_install_apk(cp))
 	return parseJavaError(res, model.ErrGATTWriteFailed)
 }
 
@@ -450,9 +541,13 @@ func Java_io_github_mtrskeen_garland_NativeCore_nativeHandleRequest(env *C.JNIEn
 	go func() {
 		timeout := 15 * time.Second
 		if strings.Contains(reqStr, `"wled.connectAp"`) {
-			timeout = 35 * time.Second
+			timeout = 40 * time.Second
+		} else if strings.Contains(reqStr, `"app.installUpdate"`) {
+			timeout = 100 * time.Second
 		} else if strings.Contains(reqStr, `"diag.openSession"`) || strings.Contains(reqStr, `"diag.probeHttp"`) {
 			timeout = 25 * time.Second
+		} else if strings.Contains(reqStr, `"scenepack.updateUrl"`) || strings.Contains(reqStr, `"app.checkUpdate"`) {
+			timeout = 20 * time.Second
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()

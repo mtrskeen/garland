@@ -1,6 +1,5 @@
 // Package zengge implements the byte-level BLE GATT codec for Zengge controllers
-// (BLEv2 / LEDnetWF / IOTBT / MagicHome2, official APK com.zengge.blev2 v1.5.7
-// and com.zengge.wifi v1.9.9).
+// (BLEv2 / LEDnetWF / IOTBT / MagicHome2).
 package zengge
 
 import (

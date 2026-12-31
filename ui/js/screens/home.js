@@ -84,8 +84,17 @@
       (B.hasNative() ? '<button class="btn ghost sm" data-act="exitDemo">' + t('demo.exitShort') + '</button>' : '') + '</div>';
   }
 
+  function updateBanner(s) {
+    var u = s.appUpdate;
+    if (!u || !u.available || s.updateBannerDismissed) return '';
+    return '<div class="upd-bar"><div class="upd-bar-main">' + icon('refresh', 's') +
+      '<div><b>' + esc(t('upd.bannerTitle', { ver: u.latestVersion })) + '</b><span>' + esc(t('upd.current', { ver: u.currentVersion || s.appVersion })) + '</span></div></div>' +
+      '<button class="btn primary sm" data-act="openAppSheet">' + t('upd.open') + '</button>' +
+      '<button class="ibtn" data-act="dismissUpdate" aria-label="' + t('common.close') + '">' + icon('close', 's') + '</button></div>';
+  }
+
   function empty(s) {
-    return '<section class="screen' + (s.dir === 'back' ? ' back' : '') + '">' + demoBanner(s) + '<div class="empty">' +
+    return '<section class="screen' + (s.dir === 'back' ? ' back' : '') + '">' + demoBanner(s) + updateBanner(s) + '<div class="empty">' +
       '<div class="empty-art"><span></span><span></span><span></span>' + icon('bulb') + '</div>' +
       '<h2>' + t('home.emptyTitle') + '</h2>' +
       '<p>' + t('home.emptyText') + '</p>' +
@@ -94,9 +103,10 @@
       '<div class="perm-row">' + icon('wifi') + '<span><b>' + t('home.permWifiTitle') + '</b>' + t('home.permWifiText') + '</span></div>' +
       '</div>' +
       '<button class="btn primary big" data-act="scan">' + icon('plus') + t('home.find') + '</button>' +
-      (s.simulator ? '<div class="mt-3" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">' + demoPill() +
-        (B.hasNative() ? '<button class="btn ghost sm" data-act="exitDemo">' + t('demo.exit') + '</button>' : '') + '</div>'
-        : demoEntryBtn(true)) +
+      '<div class="mt-3" style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center">' +
+      '<button class="demo-pill" data-act="openAppSheet">' + icon('tune', 's') + t('app.catalogBtn') + '</button>' +
+      (s.simulator ? demoPill() + (B.hasNative() ? '<button class="btn ghost sm" data-act="exitDemo">' + t('demo.exit') + '</button>' : '')
+        : demoEntryBtn(false)) + '</div>' +
       '</div></section>';
   }
 
@@ -120,10 +130,11 @@
       '<div class="stack">' + s.groupOrder.map(groupCard).join('') + '</div></section>' : '';
 
     var foot = '<div class="center mt-5" style="display:flex;justify-content:center;gap:4px;flex-wrap:wrap">' +
+      '<button class="demo-pill" data-act="openAppSheet">' + icon('tune', 's') + t('app.catalogBtn') + '</button>' +
       '<button class="demo-pill" data-act="theme">' + icon('moon', 's') + (document.documentElement.getAttribute('data-theme') === 'light' ? t('home.themeLight') : t('home.themeDark')) + '</button>' +
       (s.simulator ? demoPill() : demoEntryBtn(false)) + '</div>';
 
-    return '<section class="screen' + (s.dir === 'back' ? ' back' : '') + '">' + head + adapterNotices(s) + devs + favChips(s) + groups + foot + '</section>';
+    return '<section class="screen' + (s.dir === 'back' ? ' back' : '') + '">' + head + updateBanner(s) + adapterNotices(s) + devs + favChips(s) + groups + foot + '</section>';
   }
 
   function readyDevices() { return S.s.order.map(function (id) { return S.s.devices[id]; }).filter(function (d) { return d.state.connection === 'ready'; }); }
@@ -153,7 +164,14 @@
       m.apJoined = true; if (r && r.ip) m.ip = r.ip;
       d.state.connection = 'ready'; S.notify();
       UI.toast(t('home.apJoined', { ssid: ssid }));
-    }).catch(function (e) { d.state.connection = 'disconnected'; S.notify(); UI.toast(S.errText(e)); });
+    }).catch(function (e) {
+      d.state.connection = 'disconnected'; S.notify();
+      if (e && e.code === 'WLED_HOST_UNREACHABLE') {
+        UI.toast(t('scan.apHostUnreachable', { ssid: ssid, detail: e.message || '' }));
+      } else {
+        UI.toast(S.errText(e));
+      }
+    });
   }
 
   var actions = {
@@ -197,6 +215,8 @@
       }).catch(function (e) { UI.toast(S.errText(e)); });
     },
     newGroup: function () { S.s.sheet = { kind: 'group', id: null }; S.notify(); },
+    openAppSheet: function () { G.screens.sheet.openAppSheet(); },
+    dismissUpdate: function () { S.s.updateBannerDismissed = true; S.notify(); },
     demo: function () { S.s.sheet = { kind: 'demo' }; S.notify(); },
     enterDemo: function () { G.app.enterDemo(); },
     exitDemo: function () { G.app.exitDemo(); },

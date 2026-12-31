@@ -48,10 +48,14 @@ type SavedDevice struct {
 
 // Snapshot is the full persisted JSON document.
 type Snapshot struct {
-	Version   int              `json:"version"`
-	Devices   []SavedDevice    `json:"devices"`
-	Groups    []model.Group    `json:"groups"`
-	Favorites []model.Favorite `json:"favorites"`
+	Version           int                   `json:"version"`
+	Devices           []SavedDevice         `json:"devices"`
+	Groups            []model.Group         `json:"groups"`
+	Favorites         []model.Favorite      `json:"favorites"`
+	ScenePackURL      string                `json:"scenePackUrl,omitempty"`
+	CustomPalettes    []model.CustomPalette `json:"customPalettes,omitempty"`
+	ReleaseRepo       string                `json:"releaseRepo,omitempty"`
+	LastUpdateCheckMs int64                 `json:"lastUpdateCheckMs,omitempty"`
 }
 
 // Store manages thread-safe atomic reads and writes of garland state.
@@ -112,6 +116,9 @@ func (s *Store) load() error {
 	}
 	if snap.Favorites == nil {
 		snap.Favorites = []model.Favorite{}
+	}
+	if snap.CustomPalettes == nil {
+		snap.CustomPalettes = []model.CustomPalette{}
 	}
 	s.data = snap
 	return nil
@@ -195,6 +202,9 @@ func cloneSnapshot(in Snapshot) Snapshot {
 	}
 	if out.Favorites == nil {
 		out.Favorites = []model.Favorite{}
+	}
+	if out.CustomPalettes == nil {
+		out.CustomPalettes = []model.CustomPalette{}
 	}
 	return out
 }

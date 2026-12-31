@@ -12,6 +12,7 @@ public final class NativeCore {
         void onCoreMessage(String json);
         String openNativeSettings(String url);
         String shareText(String title, String text);
+        String installApk(String apkPath);
     }
 
     private final MessageListener uiListener;
@@ -111,12 +112,24 @@ public final class NativeCore {
         }
     }
 
+    public long netTargetWifiHandle(boolean preferAp) {
+        return net != null ? net.getTargetWifiNetworkHandle(preferAp) : 0L;
+    }
+
+    public long netInternetHandle() {
+        return net != null ? net.getInternetNetworkHandle() : 0L;
+    }
+
     public String netOpenSettings(String url) {
         return uiListener != null ? uiListener.openNativeSettings(url) : "ERROR:WLED_HOST_UNREACHABLE:UI unavailable";
     }
 
     public String netShareText(String title, String text) {
         return uiListener != null ? uiListener.shareText(title, text) : "";
+    }
+
+    public String netInstallApk(String apkPath) {
+        return uiListener != null ? uiListener.installApk(apkPath) : "ERROR:UNSUPPORTED_CAPABILITY:Installer unavailable";
     }
 
     public String audioStart() {

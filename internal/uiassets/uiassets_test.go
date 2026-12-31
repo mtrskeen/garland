@@ -304,10 +304,10 @@ func definedPrefix(defined map[string]bool, key string) bool {
 	return false
 }
 
-// The repository is prepared for publication: no internal tracker references or private domains
-// in code, interface or documentation.
+// The repository is prepared for publication: no internal tracker references, private domains
+// or third-party vendor APK package/library identifiers in code, interface or documentation.
 func TestPublicClean(t *testing.T) {
-	bad := regexp.MustCompile(`\bH` + `#\d+|\bask` + `_\d+|\bdec` + `_\d+|\bGRL` + `-\d+|czn` + `cpb|cf` + `-shot`)
+	bad := regexp.MustCompile(`\bH` + `#\d+|\bask` + `_\d+|\bdec` + `_\d+|\bGRL` + `-\d+|czn` + `cpb|cf` + `-shot|com\.zeng` + `ge\.|com\.sple` + `d\.|com\.lenze` + `tech\.|com\.example\.blelib` + `rary\.`)
 	root := "../.."
 	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -320,7 +320,7 @@ func TestPublicClean(t *testing.T) {
 			return nil
 		}
 		switch filepath.Ext(p) {
-		case ".go", ".md", ".js", ".css", ".html", ".json", ".mod", ".java", ".xml", ".sh", ".c", ".h":
+		case ".go", ".md", ".js", ".css", ".html", ".json", ".mod", ".java", ".xml", ".sh", ".c", ".h", ".yml", ".yaml":
 		default:
 			return nil
 		}
@@ -329,7 +329,7 @@ func TestPublicClean(t *testing.T) {
 			return err
 		}
 		if loc := bad.FindIndex(b); loc != nil {
-			t.Errorf("%s contains an internal reference %q", p, b[loc[0]:loc[1]])
+			t.Errorf("%s contains a non-public reference %q", p, b[loc[0]:loc[1]])
 		}
 		return nil
 	})

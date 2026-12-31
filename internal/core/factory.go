@@ -15,7 +15,10 @@ import (
 	"github.com/mtrskeen/garland/internal/store"
 )
 
-func buildDeviceFromDiscovered(d model.DiscoveredDevice) *model.Device {
+func buildDeviceFromDiscovered(d model.DiscoveredDevice, pack *model.ScenePack) *model.Device {
+	if pack == nil {
+		pack = model.DefaultScenePack()
+	}
 	now := time.Now().UnixMilli()
 	rssi := d.RSSI
 	name := strings.TrimSpace(d.Name)
@@ -29,7 +32,7 @@ func buildDeviceFromDiscovered(d model.DiscoveredDevice) *model.Device {
 		Family:      d.Family,
 		Model:       d.Model,
 		SubProtocol: d.SubProtocol,
-		Catalog:     model.CatalogForSubProtocol(d.SubProtocol),
+		Catalog:     pack.CatalogForSubProtocol(d.SubProtocol),
 	}
 
 	switch d.Family {
@@ -191,13 +194,17 @@ func buildWLEDDevice(id, name, host, ip string, isAP bool, apSsid string, info *
 		if ip == "" {
 			ip = wled.PrimaryAPIP
 		}
+		defaultPass := ""
+		if strings.EqualFold(apSsid, wled.DefaultAPSSID) {
+			defaultPass = wled.DefaultAPPass
+		}
 		meta.WledMode = "ap"
 		meta.ApSsid = apSsid
 		meta.IP = ip
 		connCfg = &model.WledConnConfig{
 			Mode:         "ap",
 			ApSsid:       apSsid,
-			ApPassphrase: wled.DefaultAPPass,
+			ApPassphrase: defaultPass,
 			ApIP:         ip,
 		}
 	}
@@ -261,7 +268,10 @@ func buildWLEDDevice(id, name, host, ip string, isAP bool, apSsid string, info *
 	}
 }
 
-func deviceFromSaved(sd store.SavedDevice) *model.Device {
+func deviceFromSaved(sd store.SavedDevice, pack *model.ScenePack) *model.Device {
+	if pack == nil {
+		pack = model.DefaultScenePack()
+	}
 	st := model.DefaultState(sd.TransportMeta)
 	if sd.LastState != nil {
 		ls := sd.LastState
@@ -296,6 +306,10 @@ func deviceFromSaved(sd store.SavedDevice) *model.Device {
 	if sd.Family == model.FamilyStarlight {
 		caps.SupportsMicColor = true
 	}
+	cat := pack.CatalogForSubProtocol(sd.SubProtocol)
+	if !caps.SupportsHardwareMic {
+		cat.Mic = []model.MicItem{}
+	}
 	return &model.Device{
 		ID:            sd.ID,
 		Name:          sd.Name,
@@ -304,7 +318,7 @@ func deviceFromSaved(sd store.SavedDevice) *model.Device {
 		SubProtocol:   sd.SubProtocol,
 		Caps:          caps,
 		State:         st,
-		Catalog:       model.CatalogForSubProtocol(sd.SubProtocol),
+		Catalog:       cat,
 		Config:        sd.Config,
 		ConfigOptions: sd.ConfigOptions,
 		Info:          sd.Info,

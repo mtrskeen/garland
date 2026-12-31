@@ -1,5 +1,5 @@
 // Package starlight implements the byte-level BLE GATT codec for Star Lighting
-// controllers (LenzeTech ST17Hxx, official APK com.lenzetech.rainbowglow v1.0.6).
+// controllers (LenzeTech ST17Hxx).
 package starlight
 
 import (

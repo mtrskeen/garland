@@ -59,6 +59,7 @@ public final class MainActivity extends Activity implements NativeCore.MessageLi
     private BleBridge bleBridge;
     private WledNetBridge netBridge;
     private MicBridge micBridge;
+    private AppUpdater appUpdater;
     private NativeCore core;
     private WebMessagePort corePort;
     private float insetTopDp = 0f;
@@ -74,6 +75,7 @@ public final class MainActivity extends Activity implements NativeCore.MessageLi
         bleBridge = new BleBridge(this, this);
         netBridge = new WledNetBridge(this);
         micBridge = new MicBridge(this, this);
+        appUpdater = new AppUpdater(this);
         core = new NativeCore(this, bleBridge, netBridge, micBridge);
         bleBridge.attachCore(core);
         netBridge.attachCore(core);
@@ -271,6 +273,11 @@ public final class MainActivity extends Activity implements NativeCore.MessageLi
         return "";
     }
 
+    @Override
+    public String installApk(String apkPath) {
+        return appUpdater != null ? appUpdater.installApk(apkPath) : "ERROR:UNSUPPORTED_CAPABILITY:Updater unavailable";
+    }
+
     private void copyToClipboard(String text) {
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null && text != null) {
@@ -338,6 +345,9 @@ public final class MainActivity extends Activity implements NativeCore.MessageLi
         if (netBridge != null) {
             netBridge.notifyCurrentState();
         }
+        if (appUpdater != null) {
+            appUpdater.resumePendingInstall();
+        }
     }
 
     @Override
@@ -360,6 +370,9 @@ public final class MainActivity extends Activity implements NativeCore.MessageLi
         }
         if (netBridge != null) {
             netBridge.shutdown();
+        }
+        if (appUpdater != null) {
+            appUpdater.shutdown();
         }
         if (webView != null) {
             webView.destroy();

@@ -12,45 +12,9 @@ import (
 
 const softAnimTick = 90 * time.Millisecond
 
-var softSceneStops = map[int][]model.RGB{
-	model.SoftSceneSunset: {
-		{R: 255, G: 175, B: 120}, // warm peach
-		{R: 255, G: 138, B: 170}, // soft rose
-		{R: 196, G: 152, B: 255}, // pastel lavender
-		{R: 255, G: 196, B: 148}, // apricot glow
-	},
-	model.SoftSceneLavender: {
-		{R: 176, G: 156, B: 255}, // soft lavender
-		{R: 214, G: 184, B: 255}, // misty lilac
-		{R: 148, G: 205, B: 255}, // ice sky
-		{R: 190, G: 168, B: 255}, // twilight mist
-	},
-	model.SoftSceneAurora: {
-		{R: 130, G: 242, B: 206}, // pastel mint
-		{R: 134, G: 202, B: 255}, // soft aqua
-		{R: 196, G: 164, B: 255}, // pastel violet
-		{R: 144, G: 232, B: 218}, // pale teal
-	},
-	model.SoftSceneSakura: {
-		{R: 255, G: 184, B: 206}, // sakura pink
-		{R: 255, G: 224, B: 216}, // warm petal ivory
-		{R: 255, G: 164, B: 150}, // blush coral
-		{R: 255, G: 202, B: 218}, // soft blossom
-	},
-}
-
-var phoneMicPastelStops = []model.RGB{
-	{R: 255, G: 176, B: 132},
-	{R: 255, G: 142, B: 186},
-	{R: 180, G: 158, B: 255},
-	{R: 132, G: 238, B: 206},
-	{R: 138, G: 204, B: 255},
-	{R: 255, G: 210, B: 136},
-}
-
-// IsSoftScene reports whether nativeID belongs to the software animation engine (901..906).
+// IsSoftScene reports whether nativeID belongs to the software animation engine (900..949).
 func IsSoftScene(nativeID int) bool {
-	return nativeID >= model.SoftSceneSunset && nativeID <= model.SoftSceneStrobe
+	return nativeID >= model.SoftSceneMinID && nativeID <= model.SoftSceneMaxID
 }
 
 // IsPhoneMicEffect reports whether nativeEffectID uses phone-microphone audio streaming.
@@ -101,8 +65,9 @@ func (e *Engine) maybeStopAudioCapture() {
 	}
 }
 
-// evalSoftSceneColor computes the smooth RGB frame for a software pastel scene at phase (0..∞).
-func evalSoftSceneColor(nativeID int, phase float64) model.RGB {
+// evalSoftSceneColor computes the smooth RGB frame for a software scene at phase (0..∞),
+// reading color stop-points dynamically from the active ScenePack (including custom palettes).
+func evalSoftSceneColor(pack *model.ScenePack, nativeID int, phase float64) model.RGB {
 	if nativeID == model.SoftSceneCandle {
 		// Organic warm candle glow: overlapping low-frequency sines with warm amber tint.
 		w := 0.72 + 0.16*math.Sin(phase*2.1) + 0.08*math.Sin(phase*5.3+1.1) + 0.04*math.Sin(phase*9.7+2.4)
@@ -117,10 +82,10 @@ func evalSoftSceneColor(nativeID int, phase float64) model.RGB {
 		b := byte(math.Round(86.0 * w * w))
 		return model.RGB{R: r, G: g, B: b}
 	}
-	stops := softSceneStops[nativeID]
-	if len(stops) == 0 {
-		stops = softSceneStops[model.SoftSceneSunset]
+	if pack == nil {
+		pack = model.DefaultScenePack()
 	}
+	stops := pack.SoftSceneStops(nativeID)
 	n := float64(len(stops))
 	pos := math.Mod(phase, n)
 	if pos < 0 {
@@ -179,7 +144,7 @@ func (e *Engine) startSoftScene(ctx context.Context, rt *deviceRuntime, req driv
 		}
 		_ = e.sendSoftColor(ctx, rt, c.R, c.G, c.B, false)
 	} else {
-		first := evalSoftSceneColor(nativeID, 0)
+		first := evalSoftSceneColor(e.activeScenePack(), nativeID, 0)
 		_ = e.sendSoftColor(ctx, rt, first.R, first.G, first.B, false)
 	}
 
@@ -239,7 +204,7 @@ func (e *Engine) startSoftScene(ctx context.Context, rt *deviceRuntime, req driv
 						step = -step
 					}
 					phase += step
-					rgb = evalSoftSceneColor(nativeID, phase)
+					rgb = evalSoftSceneColor(e.activeScenePack(), nativeID, phase)
 				}
 				tctx, tcancel := context.WithTimeout(animCtx, 300*time.Millisecond)
 				_ = e.sendSoftColor(tctx, rt, rgb.R, rgb.G, rgb.B, false)
@@ -433,6 +398,7 @@ func (e *Engine) OnPhoneAudioFrame(level int, beat bool) {
 		level = 1000
 	}
 	now := time.Now()
+	pastelStops := e.activeScenePack().PhoneMicPastelStops()
 
 	e.mu.RLock()
 	var active []*deviceRuntime
@@ -481,9 +447,9 @@ func (e *Engine) OnPhoneAudioFrame(level int, beat bool) {
 		case model.PhoneMicPastel:
 			// Advance to next pastel shade on beat and modulate smoothly with loudness.
 			if beat {
-				rt.pastelIdx = (rt.pastelIdx + 1) % len(phoneMicPastelStops)
+				rt.pastelIdx = (rt.pastelIdx + 1) % len(pastelStops)
 			}
-			base := phoneMicPastelStops[rt.pastelIdx%len(phoneMicPastelStops)]
+			base := pastelStops[rt.pastelIdx%len(pastelStops)]
 			gain := 0.35 + 0.65*scaled
 			if beat {
 				gain = 1.0

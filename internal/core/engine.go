@@ -19,7 +19,7 @@ import (
 	"github.com/mtrskeen/garland/internal/transport"
 )
 
-const appVersion = "1.2.0"
+const appVersion = "1.2.1"
 
 // EventFunc receives asynchronous push events emitted by the engine.
 type EventFunc func(event string, payload any)
@@ -58,12 +58,20 @@ func (rt *deviceRuntime) snapshot() model.Device {
 type Engine struct {
 	mu           sync.RWMutex
 	store        *store.Store
+	dataDir      string
 	ble          transport.BLEAdapter
 	net          transport.NetAdapter
 	audio        transport.AudioAdapter
 	frames       *transport.FrameLog
 	onEvent      EventFunc
 	minWritePace time.Duration
+
+	scenePack         *model.ScenePack
+	scenePackURL      string
+	customPalettes    []model.CustomPalette
+	releaseRepo       string
+	lastUpdateCheckMs int64
+	cachedUpdate      *AppUpdateInfo
 
 	devices          map[string]*deviceRuntime
 	order            []string
@@ -120,32 +128,40 @@ func New(opts Options) (*Engine, error) {
 		pace = transport.DefaultMinWriteInterval
 	}
 
+	snap := st.Snapshot()
+	pack := model.LoadScenePackFromDir(opts.DataDir, snap.CustomPalettes)
+
 	engineCtx, engineCancel := context.WithCancel(context.Background())
 	e := &Engine{
-		store:            st,
-		ble:              bleAd,
-		net:              netAd,
-		audio:            audioAd,
-		onEvent:          opts.OnEvent,
-		minWritePace:     pace,
-		devices:          make(map[string]*deviceRuntime),
-		groups:           make(map[string]model.Group),
-		presets:          model.DefaultCrossPresets(),
-		discovered:       make(map[string]model.DiscoveredDevice),
-		scanEmit:         make(map[string]scanEmitRecord),
-		wifiProbes:       make(map[string]*wifiProbeSession),
-		engineCtx:        engineCtx,
-		engineCancel:     engineCancel,
-		autoConnInFlight: make(map[string]bool),
-		bleConnSem:       make(chan struct{}, 2),
+		store:             st,
+		dataDir:           opts.DataDir,
+		ble:               bleAd,
+		net:               netAd,
+		audio:             audioAd,
+		onEvent:           opts.OnEvent,
+		minWritePace:      pace,
+		scenePack:         pack,
+		scenePackURL:      snap.ScenePackURL,
+		customPalettes:    pack.CustomPalettes(),
+		releaseRepo:       snap.ReleaseRepo,
+		lastUpdateCheckMs: snap.LastUpdateCheckMs,
+		devices:           make(map[string]*deviceRuntime),
+		groups:            make(map[string]model.Group),
+		presets:           pack.CrossPresets(),
+		discovered:        make(map[string]model.DiscoveredDevice),
+		scanEmit:          make(map[string]scanEmitRecord),
+		wifiProbes:        make(map[string]*wifiProbeSession),
+		engineCtx:         engineCtx,
+		engineCancel:      engineCancel,
+		autoConnInFlight:  make(map[string]bool),
+		bleConnSem:        make(chan struct{}, 2),
 	}
 	e.frames = transport.NewFrameLog(200, func(fr model.DiagFrame) {
 		e.emit("diag.frame", fr)
 	})
 
-	snap := st.Snapshot()
 	for _, sd := range snap.Devices {
-		dev := deviceFromSaved(sd)
+		dev := deviceFromSaved(sd, pack)
 		rt := &deviceRuntime{
 			dev:    dev,
 			bleVer: sd.BLEVersion,
@@ -635,7 +651,7 @@ func (e *Engine) ConnectWLEDAP(ctx context.Context, deviceID, ssid, passphrase s
 		}
 		existing.mu.Unlock()
 	}
-	if passphrase == "" {
+	if passphrase == "" && strings.EqualFold(ssid, wled.DefaultAPSSID) {
 		passphrase = wled.DefaultAPPass
 	}
 	var disconnEvents []struct {
@@ -675,7 +691,7 @@ func (e *Engine) ConnectWLEDAP(ctx context.Context, deviceID, ssid, passphrase s
 	res, err := wled.ProbeHost(ctx, e.net.HTTPClient(true), apIP, true)
 	if err != nil {
 		_ = e.net.DisconnectAP(ctx)
-		return nil, model.NewError(model.ErrWLEDAPConnectFailed, err.Error())
+		return nil, model.NewError(model.ErrWLEDHostUnreachable, err.Error())
 	}
 
 	added := false
@@ -736,7 +752,7 @@ func (e *Engine) ConnectWLEDAP(ctx context.Context, deviceID, ssid, passphrase s
 	if err := target.queue.EnqueueOrdered(ctx, func(c context.Context) error {
 		return target.drv.Connect(c)
 	}); err != nil {
-		return nil, model.NewError(model.ErrWLEDAPConnectFailed, err.Error())
+		return nil, model.AsBridgeError(err, model.ErrWLEDHostUnreachable)
 	}
 	_ = e.persistDevices()
 	e.emitLANState()
@@ -835,7 +851,7 @@ func (e *Engine) AddDevice(ctx context.Context, address string) (*model.Device, 
 		return &dev, nil
 	}
 
-	dev := buildDeviceFromDiscovered(disc)
+	dev := buildDeviceFromDiscovered(disc, e.activeScenePack())
 	rt := e.registerDevice(dev, disc.BLEVersion, disc.ProductID, disc.AdvDiag)
 	if err := rt.queue.EnqueueOrdered(ctx, func(c context.Context) error {
 		return rt.drv.Connect(c)

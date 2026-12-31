@@ -26,9 +26,18 @@
   var CATALOG = {
     zengge_symphony: {
       scenes: [
+        { id: 'n37', nativeId: 37, name: 'Симфония', category: 'rainbow', palette: P.rainbow, appendCustom: true, profiles: [
+          { id: 'n37', nativeId: 37, name: 'Радужный поток', palette: P.rainbow },
+          { id: 'n29', nativeId: 29, name: 'Акварель', palette: P.candy },
+          { id: 'n41', nativeId: 41, name: 'Триколор', palette: P.rgb },
+          { id: 'n33', nativeId: 33, name: 'Океан', palette: P.ocean },
+          { id: 'n910', nativeId: 910, name: 'Закат (мягкая)', palette: ['#ff6b4a', '#ff8fb1', '#9b6bff', '#ffb86c'] },
+          { id: 'n911', nativeId: 911, name: 'Неон (мягкая)', palette: ['#ff4fd8', '#3fd0ff', '#6e5bff', '#4dffb8'] },
+          { id: 'n912', nativeId: 912, name: 'Север (мягкая)', palette: ['#6be6c1', '#52b6ff', '#8f7cf6', '#9ef0e1'] },
+          { id: 'n913', nativeId: 913, name: 'Янтарь (мягкая)', palette: ['#ff9b3d', '#ffd27a', '#ff6f42', '#ffe5b4'] }
+        ] },
         sc(1, 'Плавная смена', 'calm', P.rainbow), sc(2, 'Нарастание и угасание', 'calm', P.warm),
-        sc(43, 'Тёплый старт', 'calm', P.gold), sc(29, 'Радужное чередование', 'rainbow', P.rainbow),
-        sc(37, 'Радужный поток', 'rainbow', P.rainbow), sc(41, 'Радужный бег', 'rainbow', P.rainbow),
+        sc(43, 'Тёплый старт', 'calm', P.gold),
         sc(3, 'Быстрая смена', 'dynamic', P.rgb), sc(5, 'Бегущая точка', 'dynamic', P.ocean),
         sc(9, 'Наложение', 'dynamic', P.candy), sc(4, 'Стробоскоп', 'dynamic', P.stars),
         sc(21, 'Чередование', 'holiday', P.xmas), sc(19, 'Огни на чёрном', 'holiday', P.gold)
@@ -103,7 +112,7 @@
           { id: 'n905', nativeId: 905, name: 'Тёплая свеча', palette: ['#ffcf87', '#ffa85c'] },
           { id: 'n10', nativeId: 10, name: 'Радуга', palette: P.breath }
         ] },
-        { id: 'n901', nativeId: 901, name: 'Плавный перелив всей ленты', category: 'calm', palette: ['#ffb899', '#ff9ebb', '#d4a5ff'], profiles: [
+        { id: 'n901', nativeId: 901, name: 'Плавный перелив всей ленты', category: 'calm', palette: ['#ffb899', '#ff9ebb', '#d4a5ff'], appendCustom: true, profiles: [
           { id: 'n901', nativeId: 901, name: 'Пастельный закат', palette: ['#ffb899', '#ff9ebb', '#d4a5ff'] },
           { id: 'n902', nativeId: 902, name: 'Лавандовый туман', palette: ['#b8a9ff', '#d9c2ff', '#9cd3ff'] },
           { id: 'n903', nativeId: 903, name: 'Северное сияние', palette: ['#8ef2d1', '#8cc9ff', '#c7a8ff'] },
@@ -117,7 +126,18 @@
           { id: 'n906', nativeId: 906, name: 'Свой цвет', palette: ['#ffffff', '#e2e6ef'] },
           { id: 'n7', nativeId: 7, name: '7 цветов', palette: P.stars }
         ] },
-        sc(2, 'Симфония', 'rainbow', P.rainbow),
+        { id: 'n2', nativeId: 2, name: 'Симфония', category: 'rainbow', palette: P.rainbow, appendCustom: true, profiles: [
+          { id: 'n2', nativeId: 2, name: 'Радуга', palette: P.rainbow },
+          { id: 'n3', nativeId: 3, name: 'Энергия', palette: P.fire },
+          { id: 'n29', nativeId: 29, name: 'Акварель', palette: P.candy },
+          { id: 'n30', nativeId: 30, name: 'Красный · Зелёный · Синий', palette: P.rgb },
+          { id: 'n31', nativeId: 31, name: 'Золото · Бирюза · Пурпур', palette: ['#ffcf6b', '#3fd0d4', '#b88cff'] },
+          { id: 'n32', nativeId: 32, name: 'Встречная волна', palette: P.ocean },
+          { id: 'n910', nativeId: 910, name: 'Закат (мягкая)', palette: ['#ff6b4a', '#ff8fb1', '#9b6bff', '#ffb86c'] },
+          { id: 'n911', nativeId: 911, name: 'Неон (мягкая)', palette: ['#ff4fd8', '#3fd0ff', '#6e5bff', '#4dffb8'] },
+          { id: 'n912', nativeId: 912, name: 'Север (мягкая)', palette: ['#6be6c1', '#52b6ff', '#8f7cf6', '#9ef0e1'] },
+          { id: 'n913', nativeId: 913, name: 'Янтарь (мягкая)', palette: ['#ff9b3d', '#ffd27a', '#ff6f42', '#ffe5b4'] }
+        ] },
         sc(4, 'Цветные прыжки', 'dynamic', P.rgb)
       ],
       mic: [
@@ -547,7 +567,7 @@
   function bootstrap() {
     var devs = Object.keys(world.devices).map(function (k) { return publicDevice(world.devices[k]); });
     return {
-      app: { version: '1.2.0', simulator: true },
+      app: { version: '1.2.1', simulator: true },
       ble: { adapter: bleState() },
       lan: { network: scenario.lan === 'on' ? 'wifi' : 'unavailable', ssid: scenario.lan === 'on' ? 'Home' : '', apSsid: joinedSsid() },
       devices: devs,
@@ -1239,8 +1259,121 @@
     'diag.readChar': function (p) { return diagReadChar(p); },
     'diag.probeWrite': function (p) { return diagProbeWrite(p); },
     'diag.markReaction': function (p) { return diagMarkReaction(p); },
-    'diag.probeHttp': function (p) { return diagProbeHttp(p); }
+    'diag.probeHttp': function (p) { return diagProbeHttp(p); },
+    'scenepack.get': function () { return simScenePackInfo(true); },
+    'scenepack.import': function (p) {
+      var doc;
+      try { doc = JSON.parse(String(p.json || '')); } catch (e) { throw err('INVALID_PARAMS', 'Некорректный JSON'); }
+      if (!doc || doc.schema !== 'garland.scenePack/1' || !(doc.version >= 1)) throw err('INVALID_PARAMS', 'Неверная схема scene-pack.json');
+      simPack.version = doc.version;
+      simPack.name = doc.name || simPack.name;
+      simPack.source = 'local';
+      if (Array.isArray(doc.customPalettes)) simPack.customPalettes = doc.customPalettes.slice(0, 30);
+      syncSimCustomPalettes();
+      return simScenePackInfo(false);
+    },
+    'scenepack.updateUrl': function (p) {
+      var u = String(p.url || simPack.url || simPack.defaultUrl).trim();
+      if (u.indexOf('https:') !== 0) throw err('INVALID_PARAMS', 'Разрешены только HTTPS-адреса');
+      simPack.url = u;
+      simPack.source = 'local';
+      simPack.version = Math.max(simPack.version, 2);
+      return simScenePackInfo(false);
+    },
+    'scenepack.reset': function (p) {
+      simPack.version = 1;
+      simPack.source = 'builtin';
+      if (p && p.keepCustom === false) simPack.customPalettes = [];
+      syncSimCustomPalettes();
+      return simScenePackInfo(false);
+    },
+    'scenepack.savePalette': function (p) {
+      var name = String(p.name || '').trim();
+      var cols = Array.isArray(p.colors) ? p.colors : [];
+      if (!name || cols.length < 2 || cols.length > 6) throw err('INVALID_PARAMS', 'Укажите название и 2..6 цветов');
+      var existing = null;
+      if (p.id) existing = simPack.customPalettes.filter(function (c) { return c.id === p.id; })[0];
+      if (existing) { existing.name = name; existing.colors = cols.slice(); }
+      else {
+        var nid = 920 + simPack.customPalettes.length;
+        existing = { id: p.id || ('cp_' + now().toString(36)), name: name, nativeId: nid, colors: cols.slice() };
+        simPack.customPalettes.push(existing);
+      }
+      syncSimCustomPalettes();
+      var info = simScenePackInfo(false);
+      info.palette = clone(existing);
+      return info;
+    },
+    'scenepack.deletePalette': function (p) {
+      simPack.customPalettes = simPack.customPalettes.filter(function (c) { return c.id !== p.id; });
+      syncSimCustomPalettes();
+      return simScenePackInfo(false);
+    },
+    'app.checkUpdate': function (p) {
+      var repo = String((p && p.repo) || 'mtrskeen/garland').trim();
+      return {
+        available: false,
+        currentVersion: '1.2.1',
+        latestVersion: '1.2.1',
+        releaseName: 'Garland v1.2.1',
+        repo: repo,
+        defaultRepo: 'mtrskeen/garland',
+        checkedAtMs: now()
+      };
+    },
+    'app.installUpdate': function () {
+      return { status: 'installing', sha256: '0000000000000000000000000000000000000000000000000000000000000000', verified: true, size: 7800000 };
+    }
   };
+
+  var simPack = {
+    version: 1,
+    name: 'Garland Built-in Catalog',
+    source: 'builtin',
+    url: 'https:' + '//mtrskeen.github.io/garland/scene-pack.json',
+    defaultUrl: 'https:' + '//mtrskeen.github.io/garland/scene-pack.json',
+    customPalettes: []
+  };
+
+  function simScenePackInfo(includeJson) {
+    var out = {
+      schema: 'garland.scenePack/1',
+      version: simPack.version,
+      name: simPack.name,
+      source: simPack.source,
+      updatedAt: '2026-12-30T00:00:00Z',
+      url: simPack.url,
+      defaultUrl: simPack.defaultUrl,
+      paletteCount: Object.keys(P).length,
+      customPalettes: clone(simPack.customPalettes)
+    };
+    if (includeJson) {
+      out.json = JSON.stringify({
+        schema: 'garland.scenePack/1',
+        version: simPack.version,
+        name: simPack.name,
+        customPalettes: simPack.customPalettes
+      }, null, 2);
+    }
+    return out;
+  }
+
+  function syncSimCustomPalettes() {
+    Object.keys(world.devices).forEach(function (id) {
+      var d = world.devices[id];
+      if (!d || d.family === 'wled' || !CATALOG[d.subProtocol]) return;
+      var scenes = clone(CATALOG[d.subProtocol].scenes);
+      scenes.forEach(function (scItem) {
+        if (scItem.appendCustom && Array.isArray(scItem.profiles)) {
+          simPack.customPalettes.forEach(function (cp) {
+            scItem.profiles.push({ id: 'n' + cp.nativeId, nativeId: cp.nativeId, name: cp.name, palette: cp.colors.slice() });
+          });
+        }
+      });
+      d.catalog.scenes = scenes;
+      event('device.catalogLoaded', { deviceId: d.id, kind: 'scenes', items: scenes });
+    });
+  }
 
   function syncScenario() {
     Object.keys(world.devices).forEach(function (k) {

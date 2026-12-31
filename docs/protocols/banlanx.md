@@ -2,11 +2,11 @@
 title: "Протокол BLE GATT: BanlanX (Shenzhen Sperll SP5xxE / SP6xxE)"
 ---
 
-# Протокол BLE GATT: BanlanX (`com.spled.scenex`)
+# Протокол BLE GATT: BanlanX (`SP5xxE` / `SP6xxE`)
 
-Спецификация составлена по результатам статического реверс-инжиниринга штатного APK `com.spled.scenex` (версия `3.3.8`, Flutter 3.6.2 `libapp.so` + нативные C-библиотеки эффектов `libscene_lfx.so`, `liblfx.so`, `libwled_lfx.so`) с побайтовой сверкой по аппаратно подтверждённым реализациям контроллеров Shenzhen Sperll (`SP5xxE` / `SP6xxE`). Протокол описан языково-нейтрально.
+Спецификация описывает побайтовый BLE-протокол контроллеров семейства BanlanX / Shenzhen Sperll (`SP5xxE` / `SP6xxE`) по аппаратно подтверждённым трассам и профилям GATT. Протокол описан языково-нейтрально.
 
-> **Критическая особенность экосистемы BanlanX:** под одним приложением `com.spled.scenex` и одним Manufacturer ID (`0x5053`) работают **пять разных поколений кадров** в зависимости от модели контроллера. Автоопределение по байтам Manufacturer Data обязательно — отправка кадра чужого поколения игнорируется контроллером.
+> **Критическая особенность экосистемы BanlanX:** под одним Manufacturer ID (`0x5053`) работают **пять разных поколений кадров** в зависимости от модели контроллера. Автоопределение по байтам Manufacturer Data обязательно — отправка кадра чужого поколения игнорируется контроллером.
 
 ---
 
@@ -29,7 +29,7 @@ title: "Протокол BLE GATT: BanlanX (Shenzhen Sperll SP5xxE / SP6xxE)"
 
 ## 2. GATT-сервисы, характеристики и ограничения BLE
 
-Из бинарника `libapp.so` (`com.spled.scenex` v3.3.8) извлечены все GATT-профили, используемые линейкой BanlanX:
+GATT-профили, используемые линейкой BanlanX:
 
 | Профиль / поколение | Service UUID | Write Characteristic | Notify / Stream Characteristics |
 |---|---|---|---|
@@ -170,8 +170,8 @@ title: "Протокол BLE GATT: BanlanX (Shenzhen Sperll SP5xxE / SP6xxE)"
 
 ## 4. Каталог встроенных сцен и анимаций
 
-### 4.1. Таблицы нативного движка `libscene_lfx.so` (`com.spled.scenex` v3.3.8)
-Из релокаций `.rel.dyn` библиотеки `libscene_lfx.so` извлечены базовые генераторы движка Sperll:
+### 4.1. Таблицы встроенного движка эффектов BanlanX
+Базовые генераторы эффектов контроллеров Sperll:
 - **`IC_DYN_TAB` (30 базовых движков SPI):** `Rainbow`, `Fire`, `MinPaletPatrn` (разные палитры), `Stars`, `Breath`, `Glitter`, `Drip`, `MeteorRain`, `Spin` (4 варианта), `Stacking` (2 варианта), `Juggle`, `Flag3Clrs`, `Lightning`, `sta3ClrIC`, `dissolve`, `calmLake`, `twinkleup`, `runningDual`, `rippleEfct`, `palRippleEfct`, `bouncingBalls`.
 - **`IC_RHY_TAB` (8 базовых музыкальных движков SPI):** `Music_Spectrum`, `Music_Blink`, `Music_Force`, `Music_Hits`, `Music_Eject`, `Music_VuMeter`, `Music_SymbolColors`, `Music_Firework`.
 - **`IC_WDYN_TAB` (21 движок белого SPI)** и **`IC_WRHY_TAB` (4 музыкальных движка белого SPI):** `Music_Blink`, `Music_Force`, `Music_Hits`, `Music_Eject`.
@@ -258,4 +258,4 @@ title: "Протокол BLE GATT: BanlanX (Shenzhen Sperll SP5xxE / SP6xxE)"
 *(PWM-контроллеры Gen 3 / Gen 4: `0x65`/`0x00` Music Breath, `0x66`/`0x01` Music Jump, `0x67`/`0x02` Monochrome Music Breath с цветом; Gen 1 / Gen 1b `SP601E`/`SP602E`/`SP608E`: 16 эффектов `0x65..0x74`.)*
 
 ### Б. Потоковый режим с микрофона телефона (`mobile_mic` — вне основного контура)
-В APK `com.spled.scenex` присутствует `AudioRecordForegroundService` и функции `arrangeAppMusicDat` / `setBands` в `liblfx.so`, которые при выборе источника `0x01` (`Player`) пересчитывают полосы спектра на телефоне и гонят их потоком по BLE (`5833ff04` / `0xFFE1`). Этот режим не требуется для автономной работы контроллера и в приложении намеренно отделён от аппаратного микрофона (`0x00`).
+В контроллерах также предусмотрен режим источника `0x01` (`Player`), при котором полосы спектра пересчитываются на телефоне и передаются потоком по BLE (`5833ff04` / `0xFFE1`). Этот режим не требуется для автономной работы контроллера и в приложении намеренно отделён от аппаратного микрофона (`0x00`).

@@ -705,6 +705,11 @@ func (e *Engine) ProbeDiagHTTP(ctx context.Context, rawHost string) (*model.Diag
 		if dialFn != nil {
 			return dialFn(dctx, network, target)
 		}
+		if e.net != nil {
+			if netDial := e.net.DialContext(false); netDial != nil {
+				return netDial(dctx, network, target)
+			}
+		}
 		var d net.Dialer
 		return d.DialContext(dctx, network, target)
 	}

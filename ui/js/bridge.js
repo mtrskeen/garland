@@ -17,7 +17,10 @@
     'group.save', 'group.delete', 'group.apply',
     'favorite.save', 'favorite.delete', 'favorite.apply',
     'diag.captureDump', 'diag.openSession', 'diag.closeSession',
-    'diag.readChar', 'diag.probeWrite', 'diag.markReaction', 'diag.probeHttp'
+    'diag.readChar', 'diag.probeWrite', 'diag.markReaction', 'diag.probeHttp',
+    'scenepack.get', 'scenepack.import', 'scenepack.updateUrl',
+    'scenepack.reset', 'scenepack.savePalette', 'scenepack.deletePalette',
+    'app.checkUpdate', 'app.installUpdate'
   ];
 
   var EVENTS = [
@@ -35,7 +38,14 @@
   /* UI-side coalescing window; the native queue additionally honours each device's minWriteIntervalMs. */
   var COALESCE_MS = 50;
   var TIMEOUT_MS = 10000;
-  var METHOD_TIMEOUTS = { 'wled.connectAp': 35000, 'diag.openSession': 25000, 'diag.probeHttp': 15000 };
+  var METHOD_TIMEOUTS = {
+    'wled.connectAp': 40000,
+    'diag.openSession': 25000,
+    'diag.probeHttp': 15000,
+    'scenepack.updateUrl': 20000,
+    'app.checkUpdate': 20000,
+    'app.installUpdate': 100000
+  };
 
   var transport = null;
   var nativeTransport = null;

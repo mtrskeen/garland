@@ -27,6 +27,9 @@ var SupportedMethods = []string{
 	"favorite.save", "favorite.delete", "favorite.apply",
 	"diag.captureDump", "diag.openSession", "diag.closeSession",
 	"diag.readChar", "diag.probeWrite", "diag.markReaction", "diag.probeHttp",
+	"scenepack.get", "scenepack.import", "scenepack.updateUrl",
+	"scenepack.reset", "scenepack.savePalette", "scenepack.deletePalette",
+	"app.checkUpdate", "app.installUpdate",
 }
 
 // SupportedEvents lists every push event emitted by Dispatcher.
@@ -529,6 +532,86 @@ func (d *Dispatcher) dispatch(ctx context.Context, method string, raw json.RawMe
 			return nil, err
 		}
 		return d.engine.ProbeDiagHTTP(ctx, p.Host)
+
+	case "scenepack.get":
+		var p struct {
+			Share bool `json:"share"`
+		}
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return d.engine.GetScenePack(p.Share)
+
+	case "scenepack.import":
+		var p struct {
+			JSON string `json:"json"`
+		}
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return d.engine.ImportScenePack(p.JSON)
+
+	case "scenepack.updateUrl":
+		var p struct {
+			URL string `json:"url"`
+		}
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return d.engine.UpdateScenePackFromURL(ctx, p.URL)
+
+	case "scenepack.reset":
+		var p struct {
+			KeepCustom *bool `json:"keepCustom"`
+		}
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		keep := true
+		if p.KeepCustom != nil {
+			keep = *p.KeepCustom
+		}
+		return d.engine.ResetScenePack(keep)
+
+	case "scenepack.savePalette":
+		var p struct {
+			ID     string   `json:"id"`
+			Name   string   `json:"name"`
+			Colors []string `json:"colors"`
+		}
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return d.engine.SaveCustomPalette(p.ID, p.Name, p.Colors)
+
+	case "scenepack.deletePalette":
+		var p struct {
+			ID string `json:"id"`
+		}
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return d.engine.DeleteCustomPalette(p.ID)
+
+	case "app.checkUpdate":
+		var p struct {
+			Force bool   `json:"force"`
+			Repo  string `json:"repo"`
+		}
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return d.engine.CheckAppUpdate(ctx, p.Force, p.Repo)
+
+	case "app.installUpdate":
+		var p struct {
+			ApkURL    string `json:"apkUrl"`
+			SHA256URL string `json:"sha256Url"`
+		}
+		if err := decodeParams(raw, &p); err != nil {
+			return nil, err
+		}
+		return d.engine.InstallAppUpdate(ctx, p.ApkURL, p.SHA256URL)
 
 	default:
 		return nil, model.NewError(model.ErrInvalidParams, "unknown method "+method)

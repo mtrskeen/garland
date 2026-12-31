@@ -196,6 +196,14 @@ title: "Функциональный состав и доменная модел
 | `diag.probeWrite` | `{ deviceId, serviceUuid?, charUuid?, hex?, probeId?, action?, withResponse? }` — отправить произвольный HEX (до 512 Б) или 1-тап пробник популярного LED-протокола с защитной паузой ≥ 50 мс; ответ `{ deviceId, serviceUuid, charUuid, hex, note, frame }` | Ordered |
 | `diag.markReaction` | `{ deviceId, reaction, note?, frameTs?, charUuid?, txHex? }` — зафиксировать реакцию ленты (`turned_on \| changed_color \| blinked \| turned_off \| other`) с привязкой к последнему `TX`-кадру и до 5 последних `RX`-кадров; ответ `{ reaction, reactions }` | Ordered |
 | `diag.probeHttp` | `{ host }` — сетевой пробник незнакомого локального Wi-Fi узла (строго RFC1918, link-local, `.local` или `4.3.2.1`; loopback и публичные IP отклоняются): TCP-порты `80`/`5577`/`8080`, короткие HTTP GET `/`, `/json/info`, `/cm?cmnd=Status0` (до 2 КБ) и классификация; ответ `{ deviceId, host, resolvedIp, ports, httpProbes, classification, reactions }` | Ordered |
+| `scenepack.get` | `{ share? }` — вернуть метаданные активного каталога сцен `scene-pack.json` (`schema`, `version`, `source`, `url`, `defaultUrl`, `paletteCount`, `customPalettes`, `sceneDefaults`, `json`); при `share: true` открывает системное меню «Поделиться» | Ordered |
+| `scenepack.import` | `{ json }` — строго провалидировать `garland.scenePack/1`, атомарно сохранить в `DataDir/scene-pack.json` и пересобрать каталоги всех BLE-гирлянд с рассылкой `device.catalogLoaded` | Ordered |
+| `scenepack.updateUrl` | `{ url? }` — скачать `scene-pack.json` строго по `https://` через валидированный интернет-маршрут (до 512 КБ, таймаут 10 с), провалидировать и применить горячим слоем | Ordered |
+| `scenepack.reset` | `{ keepCustom? }` — удалить локальный слой `scene-pack.json` и вернуться к встроенному офлайн-каталогу (по умолчанию сохраняя пользовательские гаммы `customPalettes`) | Ordered |
+| `scenepack.savePalette` | `{ id?, name, colors[] }` — создать или обновить пользовательскую цветовую гамму (2..6 HEX-цветов), сохранить в `state.json` и сразу добавить в профили «Симфонии» и плавных переливов | Ordered |
+| `scenepack.deletePalette` | `{ id }` — удалить пользовательскую цветовую гамму и обновить каталоги устройств | Ordered |
+| `app.checkUpdate` | `{ force?, repo? }` — проверить наличие новой версии APK в GitHub Releases (`/releases/latest`) через валидированный интернет-маршрут (в фоновом режиме не чаще 1 раза в 6 часов, бесшумно в офлайне) | Ordered |
+| `app.installUpdate` | `{ apkUrl?, sha256Url? }` — скачать `garland-release.apk` строго по `https://` с `github.com`/`*.githubusercontent.com`, сверить SHA-256 и сертификат подписи, и запустить установку через Android `PackageInstaller` | Ordered |
 
 ### События ядра (`event`)
 - `ble.adapterState` — `{ adapter: on | off | permissions_missing, scanning? }`

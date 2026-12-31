@@ -1,8 +1,14 @@
 //go:build android
 
 #include "jni_bridge.h"
+#include <android/log.h>
+#include <android/multinetwork.h>
+#include <arpa/inet.h>
+#include <errno.h>
+#include <netdb.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 
 static JavaVM* g_vm = NULL;
 static jobject g_host = NULL;
@@ -25,6 +31,9 @@ static jmethodID m_netConnectAp = NULL;
 static jmethodID m_netDisconnectAp = NULL;
 static jmethodID m_netOpenSettings = NULL;
 static jmethodID m_netShareText = NULL;
+static jmethodID m_netInstallApk = NULL;
+static jmethodID m_netTargetWifiHandle = NULL;
+static jmethodID m_netInternetHandle = NULL;
 static jmethodID m_audioStart = NULL;
 static jmethodID m_audioStop = NULL;
 
@@ -102,10 +111,13 @@ void garland_jni_init_refs(JNIEnv* env, jobject hostObj) {
     m_netStopMdns     = (*env)->GetMethodID(env, cls, "netStopMdns", "()V");
     m_netConnectAp    = (*env)->GetMethodID(env, cls, "netConnectAp", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
     m_netDisconnectAp = (*env)->GetMethodID(env, cls, "netDisconnectAp", "()V");
-    m_netOpenSettings = (*env)->GetMethodID(env, cls, "netOpenSettings", "(Ljava/lang/String;)Ljava/lang/String;");
-    m_netShareText    = (*env)->GetMethodID(env, cls, "netShareText", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
-    m_audioStart      = (*env)->GetMethodID(env, cls, "audioStart", "()Ljava/lang/String;");
-    m_audioStop       = (*env)->GetMethodID(env, cls, "audioStop", "()V");
+    m_netOpenSettings     = (*env)->GetMethodID(env, cls, "netOpenSettings", "(Ljava/lang/String;)Ljava/lang/String;");
+    m_netShareText        = (*env)->GetMethodID(env, cls, "netShareText", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
+    m_netInstallApk       = (*env)->GetMethodID(env, cls, "netInstallApk", "(Ljava/lang/String;)Ljava/lang/String;");
+    m_netTargetWifiHandle = (*env)->GetMethodID(env, cls, "netTargetWifiHandle", "(Z)J");
+    m_netInternetHandle   = (*env)->GetMethodID(env, cls, "netInternetHandle", "()J");
+    m_audioStart          = (*env)->GetMethodID(env, cls, "audioStart", "()Ljava/lang/String;");
+    m_audioStop           = (*env)->GetMethodID(env, cls, "audioStop", "()V");
 
     (*env)->DeleteLocalRef(env, cls);
 }
@@ -314,6 +326,97 @@ char* garland_java_net_share_text(const char* title, const char* text) {
     char* out = jstring_to_cstr(env, res);
     detach_env(attached);
     return out;
+}
+
+char* garland_java_net_install_apk(const char* apkPath) {
+    int attached = 0;
+    JNIEnv* env = attach_env(&attached);
+    if (!env || !g_host || !m_netInstallApk) { detach_env(attached); return NULL; }
+    jstring jpath = (*env)->NewStringUTF(env, apkPath ? apkPath : "");
+    jstring res = (jstring)(*env)->CallObjectMethod(env, g_host, m_netInstallApk, jpath);
+    clear_exception(env);
+    (*env)->DeleteLocalRef(env, jpath);
+    char* out = jstring_to_cstr(env, res);
+    detach_env(attached);
+    return out;
+}
+
+int64_t garland_java_net_target_wifi_handle(int preferAp) {
+    int attached = 0;
+    JNIEnv* env = attach_env(&attached);
+    if (!env || !g_host || !m_netTargetWifiHandle) { detach_env(attached); return 0; }
+    jlong h = (*env)->CallLongMethod(env, g_host, m_netTargetWifiHandle, preferAp ? JNI_TRUE : JNI_FALSE);
+    clear_exception(env);
+    detach_env(attached);
+    return (int64_t)h;
+}
+
+int64_t garland_java_net_internet_handle(void) {
+    int attached = 0;
+    JNIEnv* env = attach_env(&attached);
+    if (!env || !g_host || !m_netInternetHandle) { detach_env(attached); return 0; }
+    jlong h = (*env)->CallLongMethod(env, g_host, m_netInternetHandle);
+    clear_exception(env);
+    detach_env(attached);
+    return (int64_t)h;
+}
+
+int garland_bind_sock_network(int fd, int64_t netHandle) {
+    if (fd < 0 || netHandle <= 0) {
+        return 0;
+    }
+    int rc = android_setsocknetwork((net_handle_t)netHandle, fd);
+    if (rc != 0) {
+        __android_log_print(ANDROID_LOG_WARN, "GarlandNet", "android_setsocknetwork(handle=%lld, fd=%d) failed: rc=%d errno=%d", (long long)netHandle, fd, rc, errno);
+    }
+    return rc;
+}
+
+char* garland_resolve_host_for_network(const char* host, int64_t netHandle) {
+    if (host == NULL || host[0] == '\0' || netHandle <= 0) {
+        return NULL;
+    }
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+
+    struct addrinfo* res = NULL;
+    int rc = android_getaddrinfofornetwork((net_handle_t)netHandle, host, NULL, &hints, &res);
+    if (rc != 0 || res == NULL) {
+        return NULL;
+    }
+
+    char buf[INET6_ADDRSTRLEN];
+    buf[0] = '\0';
+    for (struct addrinfo* p = res; p != NULL; p = p->ai_next) {
+        if (p->ai_family == AF_INET) {
+            struct sockaddr_in* sa = (struct sockaddr_in*)p->ai_addr;
+            if (inet_ntop(AF_INET, &sa->sin_addr, buf, sizeof(buf)) != NULL) {
+                break;
+            }
+        }
+    }
+    if (buf[0] == '\0') {
+        for (struct addrinfo* p = res; p != NULL; p = p->ai_next) {
+            if (p->ai_family == AF_INET6) {
+                struct sockaddr_in6* sa6 = (struct sockaddr_in6*)p->ai_addr;
+                if (inet_ntop(AF_INET6, &sa6->sin6_addr, buf, sizeof(buf)) != NULL) {
+                    break;
+                }
+            }
+        }
+    }
+    freeaddrinfo(res);
+    if (buf[0] == '\0') {
+        return NULL;
+    }
+    size_t len = strlen(buf);
+    char* copy = (char*)malloc(len + 1);
+    if (copy) {
+        memcpy(copy, buf, len + 1);
+    }
+    return copy;
 }
 
 char* garland_java_audio_start(void) { return call_string_noargs(m_audioStart); }

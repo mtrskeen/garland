@@ -259,7 +259,13 @@
       S.notify();
     }).catch(function (e) {
       a.busy = false;
-      a.error = e.code === 'WLED_AP_CONNECT_FAILED' ? t('scan.apFailed', { ssid: ssid }) : S.errText(e);
+      if (e.code === 'WLED_HOST_UNREACHABLE') {
+        a.error = t('scan.apHostUnreachable', { ssid: ssid, detail: e.message || '' });
+      } else if (e.code === 'WLED_AP_CONNECT_FAILED') {
+        a.error = t('scan.apFailed', { ssid: ssid });
+      } else {
+        a.error = S.errText(e);
+      }
       S.notify();
     });
   }

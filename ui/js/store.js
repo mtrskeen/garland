@@ -19,6 +19,10 @@
     diag: { deviceId: null, mode: 'ble', session: null, http: null, frames: [], paused: false, dump: null, busy: false, error: null, selSvc: '', selChr: '', hex: '', probeBusy: false, reactOpen: false, reactKind: 'turned_on', reactNote: '' },
     sheet: null,
     customSwatches: [],
+    appVersion: '1.2.1',
+    scenePack: null,
+    appUpdate: null,
+    updateBannerDismissed: false,
     simulator: false
   };
 
@@ -50,6 +54,7 @@
     (data.groups || []).forEach(function (g) { s.groups[g.id] = g; s.groupOrder.push(g.id); initGroupState(g.id); });
     s.favorites = data.favorites || [];
     s.presets = data.presets || [];
+    s.appVersion = (data.app && data.app.version) || s.appVersion || '1.2.1';
     /* Demo controls exist only when the built-in simulator answers, never with the native bridge. */
     s.simulator = B.kind() === 'sim';
     s.ready = true;
@@ -73,8 +78,22 @@
     return g ? g.members.map(function (id) { return s.devices[id]; }).filter(Boolean) : [];
   }
 
+  function checkUpdateSilently() {
+    if (s.simulator) return;
+    B.call('app.checkUpdate', { force: false }).then(function (info) {
+      if (info && info.latestVersion) {
+        s.appUpdate = info;
+        if (info.available) notify();
+      }
+    }).catch(function () {});
+  }
+
   function bootstrap() {
-    return B.call('app.getBootstrap', {}).then(function (data) { load(data); notify(); });
+    return B.call('app.getBootstrap', {}).then(function (data) {
+      load(data);
+      notify();
+      setTimeout(checkUpdateSilently, 1500);
+    });
   }
 
   B.on('ble.adapterState', function (p) {

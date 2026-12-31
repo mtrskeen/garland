@@ -54,8 +54,9 @@
     var navigated = key !== lastKey;
 
     var ae = document.activeElement;
-    var focus = ae && ae.id && ae.tagName === 'INPUT' ? { id: ae.id, v: ae.value, a: ae.selectionStart, b: ae.selectionEnd } : null;
-    var editingScan = !navigated && c.screen === 'scan' && ae && ae.tagName === 'INPUT' && app.contains(ae);
+    var isField = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA');
+    var focus = isField && ae.id ? { id: ae.id, v: ae.value, a: ae.selectionStart, b: ae.selectionEnd } : null;
+    var editingScan = !navigated && c.screen === 'scan' && isField && app.contains(ae);
 
     if (editingScan && G.screens.scan && G.screens.scan.patchLists && G.screens.scan.patchLists()) {
       /* Preserve active form inputs on scan screen without rebuilding innerHTML. */
@@ -74,7 +75,7 @@
     var sheetHtml = G.screens.sheet.render(s);
     var sheetKey = s.sheet ? (s.sheet.kind + '|' + (s.sheet.id || '')) : '';
     if (sheetHtml) {
-      var editingSheet = sheetKey === lastSheetKey && sheetWrap.classList.contains('open') && ae && ae.tagName === 'INPUT' && sheetEl.contains(ae);
+      var editingSheet = sheetKey === lastSheetKey && sheetWrap.classList.contains('open') && isField && sheetEl.contains(ae);
       if (editingSheet) {
         sheetDeferred = true;
       } else {
@@ -171,7 +172,7 @@
       else if (inp === 'diagReactNote') { S.s.diag.reactNote = el.value; }
     });
     document.addEventListener('focusout', function (e) {
-      if (sheetDeferred && e.target && e.target.tagName === 'INPUT' && sheetEl.contains(e.target)) {
+      if (sheetDeferred && e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') && sheetEl.contains(e.target)) {
         sheetDeferred = false;
         setTimeout(function () { S.notify(); }, 0);
       }
@@ -192,6 +193,9 @@
     S.s.groupState = {};
     S.s.apSsid = null;
     S.s.customSwatches = [];
+    S.s.scenePack = null;
+    S.s.appUpdate = null;
+    S.s.updateBannerDismissed = false;
     lastKey = '';
     lastSheetKey = '';
     sheetDeferred = false;
