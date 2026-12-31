@@ -147,17 +147,6 @@ func (e *Engine) UpdateScenePackFromURL(ctx context.Context, rawURL string) (map
 		return nil, model.NewError(model.ErrInvalidParams, "credentials in URL are not allowed")
 	}
 
-	// Persist custom URL preference (or reset to default).
-	if err := e.store.Update(func(s *store.Snapshot) error {
-		s.ScenePackURL = uStr
-		return nil
-	}); err != nil {
-		return nil, model.NewError(model.ErrGATTWriteFailed, err.Error())
-	}
-	e.mu.Lock()
-	e.scenePackURL = uStr
-	e.mu.Unlock()
-
 	reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, uStr, nil)
@@ -197,7 +186,21 @@ func (e *Engine) UpdateScenePackFromURL(ctx context.Context, rawURL string) (map
 		return nil, model.NewError(model.ErrInvalidParams, fmt.Sprintf("scene pack exceeds %d KB limit", model.MaxScenePackBytes/1024))
 	}
 
-	return e.ImportScenePack(string(body))
+	res, err := e.ImportScenePack(string(body))
+	if err != nil {
+		return nil, err
+	}
+	if err := e.store.Update(func(s *store.Snapshot) error {
+		s.ScenePackURL = uStr
+		return nil
+	}); err != nil {
+		return nil, model.NewError(model.ErrGATTWriteFailed, err.Error())
+	}
+	e.mu.Lock()
+	e.scenePackURL = uStr
+	res = e.scenePackInfoLocked(false)
+	e.mu.Unlock()
+	return res, nil
 }
 
 // ResetScenePack removes DataDir/scene-pack.json and reverts to the embedded offline catalog.

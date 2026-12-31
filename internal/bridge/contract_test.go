@@ -1569,6 +1569,12 @@ func TestV121WledApRoutingScenePackAndAppUpdater(t *testing.T) {
 		if serveBadSHA {
 			h = strings.Repeat("0", 64)
 		}
+		// Flush headers before body arrives to ensure checksum request context is NOT canceled prematurely.
+		w.WriteHeader(http.StatusOK)
+		if fl, ok := w.(http.Flusher); ok {
+			fl.Flush()
+		}
+		time.Sleep(25 * time.Millisecond)
 		_, _ = fmt.Fprintf(w, "%s  garland-release.apk\n", h)
 	})
 	relSrv := httptest.NewTLSServer(relMux)

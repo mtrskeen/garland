@@ -543,7 +543,7 @@ func Java_io_github_mtrskeen_garland_NativeCore_nativeHandleRequest(env *C.JNIEn
 		if strings.Contains(reqStr, `"wled.connectAp"`) {
 			timeout = 40 * time.Second
 		} else if strings.Contains(reqStr, `"app.installUpdate"`) {
-			timeout = 100 * time.Second
+			timeout = 115 * time.Second
 		} else if strings.Contains(reqStr, `"diag.openSession"`) || strings.Contains(reqStr, `"diag.probeHttp"`) {
 			timeout = 25 * time.Second
 		} else if strings.Contains(reqStr, `"scenepack.updateUrl"`) || strings.Contains(reqStr, `"app.checkUpdate"`) {

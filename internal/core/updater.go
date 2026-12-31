@@ -392,19 +392,19 @@ func (e *Engine) InstallAppUpdate(ctx context.Context, apkURL, sha256URL string)
 	}
 
 	sctx, scancel := context.WithTimeout(ctx, 10*time.Second)
+	defer scancel()
 	sreq, err := http.NewRequestWithContext(sctx, http.MethodGet, sha256URL, nil)
 	if err != nil {
-		scancel()
 		return nil, model.NewError(model.ErrInvalidParams, err.Error())
 	}
 	sreq.Header.Set("User-Agent", "Garland/"+appVersion)
 	sresp, err := downloadClient.Do(sreq)
-	scancel()
 	if err != nil {
 		return nil, model.NewError(model.ErrLANUnavailable, "failed to download APK checksum: "+err.Error())
 	}
 	rawSha, rerr := io.ReadAll(io.LimitReader(sresp.Body, maxSHA256TextBytes))
 	_ = sresp.Body.Close()
+	scancel()
 	if rerr != nil || sresp.StatusCode < 200 || sresp.StatusCode >= 300 {
 		return nil, model.NewError(model.ErrLANUnavailable, fmt.Sprintf("checksum download failed (HTTP %d)", sresp.StatusCode))
 	}

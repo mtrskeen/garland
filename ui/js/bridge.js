@@ -44,7 +44,7 @@
     'diag.probeHttp': 15000,
     'scenepack.updateUrl': 20000,
     'app.checkUpdate': 20000,
-    'app.installUpdate': 100000
+    'app.installUpdate': 115000
   };
 
   var transport = null;

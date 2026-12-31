@@ -456,10 +456,11 @@ public final class WledNetBridge {
             for (Network n : all) {
                 if (isOfflineOrUnvalidatedWifi(n)) return n;
             }
+            return all.get(0);
         }
-        // Prefer active Wi-Fi if validated, otherwise unvalidated Wi-Fi, else first Wi-Fi.
+        // Prefer validated home/LAN Wi-Fi when preferUnvalidated is false, else any Wi-Fi.
         for (Network n : all) {
-            if (isOfflineOrUnvalidatedWifi(n)) return n;
+            if (!isOfflineOrUnvalidatedWifi(n)) return n;
         }
         return all.get(0);
     }
@@ -694,7 +695,7 @@ public final class WledNetBridge {
                         boundViaManual[0] = false;
                         apNetwork = network;
                         activeApSsid = cleanSsid;
-                        cm.bindProcessToNetwork(network);
+                        try { cm.bindProcessToNetwork(network); } catch (Exception ignored) {}
                     }
                 }
                 if (reject) {
